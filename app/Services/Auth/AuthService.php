@@ -6,44 +6,33 @@ use App\Enums\AuthTokenPurpose;
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
 use App\Models\User;
+use App\Notifications\Auth\AuthOtpNotification;
 use App\Notifications\Auth\EmailVerificationNotification;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
+use Laravel\Sanctum\NewAccessToken;
+use SensitiveParameter;
 
 class AuthService
 {
-    public function __construct(
-        private readonly AuthTokenService $authTokenService
-    ) {
+    public function __construct(private readonly AuthTokenService $authTokenService)
+    {
     }
 
-    public function beginRegistration(
-        string $fullName,
-        string $email,
-        UserRole $role
-    ): bool {
-        if (!in_array($role, [
-            UserRole::SEEKER,
-            UserRole::OWNER,
-        ], true)) {
-            throw new InvalidArgumentException(
-                'Unsupported registration role.'
-            );
-        }
+    public function beginRegistration(string $fullName, string $email, UserRole $role): bool
+    {
+        $this->assertPublicRole($role);
 
-        return DB::transaction(function () use (
-            $fullName,
-            $email,
-            $role
-        ): bool {
+        return DB::transaction(function () use ($fullName, $email, $role): bool {
             $user = $this->findUserForUpdate($email);
 
             if ($user === null) {
                 $user = new User();
-
                 $user->full_name = $fullName;
-                $user->email = $email;
+                $user->email = Str::lower(trim($email));
                 $user->password = null;
                 $user->role = $role;
                 $user->status = UserStatus::ACTIVE;
@@ -53,50 +42,129 @@ class AuthService
                     $user->save();
                 } catch (UniqueConstraintViolationException $exception) {
                     $user = $this->findUserForUpdate($email);
-
                     if ($user === null) {
                         throw $exception;
                     }
                 }
             }
 
-            if (
-                $user->trashed() ||
-                $user->status !== UserStatus::ACTIVE ||
-                $user->email_verified_at !== null ||
-                $user->google_id !== null ||
-                !in_array($user->role, [
-                    UserRole::SEEKER,
-                    UserRole::OWNER,
-                ], true)
-            ) {
+            return $this->isPending($user) && $this->issueOtp($user, AuthTokenPurpose::EMAIL_VERIFICATION);
+        }, attempts: 3);
+    }
+
+    public function resendVerification(string $email): bool
+    {
+        return DB::transaction(function () use ($email): bool {
+            $user = $this->findUserForUpdate($email);
+
+            return $this->isPending($user) && $this->issueOtp($user, AuthTokenPurpose::EMAIL_VERIFICATION);
+        }, attempts: 3);
+    }
+
+    public function completeRegistration(
+        string $fullName,
+        string $email,
+        UserRole $role,
+        #[SensitiveParameter] string $password,
+        #[SensitiveParameter] string $code
+    ): bool {
+        $this->assertPublicRole($role);
+
+        return DB::transaction(function () use ($fullName, $email, $role, $password, $code): bool {
+            $user = $this->findUserForUpdate($email);
+
+            if (!$this->isPending($user)
+                || !$this->authTokenService->verifyAndConsume($user, AuthTokenPurpose::EMAIL_VERIFICATION, $code)) {
+                // Returning false commits any failed-OTP attempt counter.
                 return false;
             }
 
-            $code = $this->authTokenService->issue(
-                $user,
-                AuthTokenPurpose::EMAIL_VERIFICATION
-            );
+            // Only the person proving email ownership chooses the final credentials.
+            $user->full_name = $fullName;
+            $user->role = $role;
+            $user->password = Hash::make($password);
+            $user->email_verified_at = now();
+            $user->save();
+            $user->tokens()->delete();
 
-            if ($code === null) {
+            return true;
+        }, attempts: 3);
+    }
+
+    /** @return array{user: User, token: NewAccessToken}|null */
+    public function login(string $email, #[SensitiveParameter] string $password): ?array
+    {
+        return DB::transaction(function () use ($email, $password): ?array {
+            $user = $this->findUserForUpdate($email);
+            $matches = $this->passwordMatches($user, $password);
+
+            if (!$matches || !$this->isVerified($user) || $user->role === UserRole::ADMIN) {
+                return null;
+            }
+
+            return $this->issueAccessToken($user);
+        }, attempts: 3);
+    }
+
+    public function beginAdminLogin(string $email, #[SensitiveParameter] string $password): bool
+    {
+        return DB::transaction(function () use ($email, $password): bool {
+            $user = $this->findUserForUpdate($email);
+            $matches = $this->passwordMatches($user, $password);
+
+            return $matches && $this->isVerified($user) && $user->role === UserRole::ADMIN
+                && $this->issueOtp($user, AuthTokenPurpose::ADMIN_LOGIN);
+        }, attempts: 3);
+    }
+
+    /** @return array{user: User, token: NewAccessToken}|null */
+    public function completeAdminLogin(
+        string $email,
+        #[SensitiveParameter] string $password,
+        #[SensitiveParameter] string $code
+    ): ?array {
+        return DB::transaction(function () use ($email, $password, $code): ?array {
+            $user = $this->findUserForUpdate($email);
+            $matches = $this->passwordMatches($user, $password);
+
+            if (!$matches || !$this->isVerified($user) || $user->role !== UserRole::ADMIN
+                || !$this->authTokenService->verifyAndConsume($user, AuthTokenPurpose::ADMIN_LOGIN, $code)) {
+                return null;
+            }
+
+            return $this->issueAccessToken($user);
+        }, attempts: 3);
+    }
+
+    public function forgotPassword(string $email): bool
+    {
+        return DB::transaction(function () use ($email): bool {
+            $user = $this->findUserForUpdate($email);
+
+            return $this->isVerified($user) && $user->password !== null
+                && $this->issueOtp($user, AuthTokenPurpose::PASSWORD_RESET);
+        }, attempts: 3);
+    }
+
+    public function resetPassword(
+        string $email,
+        #[SensitiveParameter] string $password,
+        #[SensitiveParameter] string $code
+    ): bool {
+        return DB::transaction(function () use ($email, $password, $code): bool {
+            $user = $this->findUserForUpdate($email);
+
+            if (!$this->isVerified($user) || $user->password === null
+                || !$this->authTokenService->verifyAndConsume($user, AuthTokenPurpose::PASSWORD_RESET, $code)) {
                 return false;
             }
 
-            $token = $user->authTokens()
-                ->where(
-                    'purpose',
-                    AuthTokenPurpose::EMAIL_VERIFICATION->value
-                )
-                ->firstOrFail();
-
-            $user->notify(
-                new EmailVerificationNotification(
-                    code: $code,
-                    recipientEmail: $user->email,
-                    tokenHash: $token->token_hash,
-                    expiresAt: $token->expires_at->toImmutable()
-                )
-            );
+            $user->password = Hash::make($password);
+            $user->save();
+            $user->tokens()->delete();
+            // A previously requested admin login code cannot survive a password reset.
+            $user->authTokens()->where('purpose', AuthTokenPurpose::ADMIN_LOGIN->value)
+                ->whereNull('consumed_at')->update(['consumed_at' => now()]);
 
             return true;
         }, attempts: 3);
@@ -104,10 +172,69 @@ class AuthService
 
     private function findUserForUpdate(string $email): ?User
     {
-        return User::query()
-            ->withTrashed()
-            ->where('email', $email)
-            ->lockForUpdate()
-            ->first();
+        return User::query()->withTrashed()->where('email', Str::lower(trim($email)))
+            ->lockForUpdate()->first();
+    }
+
+    private function assertPublicRole(UserRole $role): void
+    {
+        if (!in_array($role, [UserRole::SEEKER, UserRole::OWNER], true)) {
+            throw new InvalidArgumentException('Unsupported registration role.');
+        }
+    }
+
+    private function isPending(?User $user): bool
+    {
+        return $user !== null && !$user->trashed() && $user->status === UserStatus::ACTIVE
+            && $user->email_verified_at === null && $user->google_id === null
+            && in_array($user->role, [UserRole::SEEKER, UserRole::OWNER], true);
+    }
+
+    private function isVerified(?User $user): bool
+    {
+        return $user !== null && !$user->trashed() && $user->status === UserStatus::ACTIVE
+            && $user->email_verified_at !== null;
+    }
+
+    private function passwordMatches(?User $user, #[SensitiveParameter] string $password): bool
+    {
+        if ($user === null || $user->password === null) {
+            // Spend approximately one password-hashing operation for missing accounts too.
+            Hash::make($password);
+            return false;
+        }
+
+        return Hash::check($password, $user->password);
+    }
+
+    private function issueOtp(User $user, AuthTokenPurpose $purpose): bool
+    {
+        $code = $this->authTokenService->issue($user, $purpose);
+        if ($code === null) {
+            return false;
+        }
+
+        $token = $user->authTokens()->where('purpose', $purpose->value)->firstOrFail();
+        $expiresAt = $token->expires_at->toImmutable();
+
+        $notification = $purpose === AuthTokenPurpose::EMAIL_VERIFICATION
+            ? new EmailVerificationNotification($code, $user->email, $token->token_hash, $expiresAt)
+            : new AuthOtpNotification($code, $user->email, $token->token_hash, $expiresAt, $purpose);
+
+        $user->notify($notification);
+
+        return true;
+    }
+
+    /** @return array{user: User, token: NewAccessToken} */
+    private function issueAccessToken(User $user): array
+    {
+        $admin = $user->role === UserRole::ADMIN;
+        $expiresAt = $admin ? now()->addHours(8) : now()->addDays(7);
+
+        return [
+            'user' => $user,
+            'token' => $user->createToken($admin ? 'baytak-admin' : 'baytak-api', ['*'], $expiresAt),
+        ];
     }
 }
