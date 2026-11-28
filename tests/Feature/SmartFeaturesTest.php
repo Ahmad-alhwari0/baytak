@@ -47,6 +47,94 @@ class SmartFeaturesTest extends TestCase
         Sanctum::actingAs($admin);
         $this->getJson('/api/v1/admin/moderation-logs?decision=block')->assertOk()->assertJsonPath('data.pagination.total',2);
     }
+    public function test_chat_checks_previous_messages_for_split_contact_details(): void
+    {
+        [$property, $owner, $seeker] = $this->fixture();
+        Http::fake([
+            'http://127.0.0.1:11434/api/chat' => Http::response([
+                'done' => true,
+                'message' => ['content' => 'ALLOW'],
+            ]),
+        ]);
+        Sanctum::actingAs($seeker);
+        $conversation = $this->postJson('/api/v1/conversations', [
+            'type' => 'property',
+            'property_id' => $property->id,
+        ])->assertCreated()->json('data.id');
+        $url = '/api/v1/conversations/'.$conversation.'/messages';
+
+        $this->postJson($url, [
+            'client_message_id' => (string) Str::uuid(),
+            'body' => '079',
+        ])->assertCreated();
+        $blockedId = (string) Str::uuid();
+        $this->postJson($url, [
+            'client_message_id' => $blockedId,
+            'body' => '0000000',
+        ])->assertStatus(422);
+
+        Http::assertSentCount(1);
+        $this->assertDatabaseHas('messages', [
+            'conversation_id' => $conversation,
+            'client_message_id' => $blockedId,
+            'moderation_status' => 'blocked',
+            'body' => null,
+        ]);
+        $this->assertDatabaseHas('moderation_logs', [
+            'source' => 'regex',
+            'decision' => 'block',
+            'category' => 'phone_number',
+        ]);
+        Sanctum::actingAs($owner);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.pagination.total', 1);
+    }
+
+    public function test_chat_rejects_invalid_ai_output_and_excessive_context(): void
+    {
+        [$property, $owner, $seeker] = $this->fixture();
+        config(['baytak_ai.max_context_bytes' => 100]);
+        Http::fake([
+            'http://127.0.0.1:11434/api/chat' => Http::sequence()
+                ->push(['done' => true, 'message' => ['content' => 'ALLOW']])
+                ->push(['done' => true, 'message' => ['content' => 'MAYBE']]),
+        ]);
+        Sanctum::actingAs($seeker);
+        $conversation = $this->postJson('/api/v1/conversations', [
+            'type' => 'property',
+            'property_id' => $property->id,
+        ])->assertCreated()->json('data.id');
+        $url = '/api/v1/conversations/'.$conversation.'/messages';
+
+        $this->postJson($url, [
+            'client_message_id' => (string) Str::uuid(),
+            'body' => 'Is it free?',
+        ])->assertCreated();
+        $invalidId = (string) Str::uuid();
+        $this->postJson($url, [
+            'client_message_id' => $invalidId,
+            'body' => 'Date?',
+        ])->assertStatus(503);
+        $longId = (string) Str::uuid();
+        $this->postJson($url, [
+            'client_message_id' => $longId,
+            'body' => 'What are the available dates?',
+        ])->assertStatus(503);
+
+        Http::assertSentCount(2);
+        foreach ([$invalidId, $longId] as $id) {
+            $this->assertDatabaseHas('messages', [
+                'conversation_id' => $conversation,
+                'client_message_id' => $id,
+                'moderation_status' => 'failed',
+                'body' => null,
+            ]);
+        }
+        $this->assertDatabaseHas('moderation_logs', ['decision' => 'error', 'category' => 'moderation_unavailable']);
+        $this->assertDatabaseHas('moderation_logs', ['decision' => 'error', 'category' => 'context_limit']);
+        Sanctum::actingAs($owner);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.pagination.total', 1);
+    }
+
     public function test_ai_search_uses_validated_filters_and_saved_searches_are_private(): void
     {
         [$p,$owner,$seeker,$admin]=$this->fixture();
@@ -78,6 +166,64 @@ class SmartFeaturesTest extends TestCase
         $this->assertDatabaseHas('notifications',['user_id'=>$seeker->id,'type'=>'saved_search_match']);
         $this->assertNotNull(SavedSearch::where('user_id',$seeker->id)->firstOrFail()->last_matched_at);
     }
+    public function test_matching_respects_required_filters_and_preference_score(): void
+    {
+        [$property] = $this->fixture();
+        $property->update(['bedrooms' => 1]);
+        $filters = [
+            'property_type' => 'apartment',
+            'rental_period' => 'daily',
+            'max_price' => 60,
+            'max_guests' => 2,
+            'bedrooms' => 2,
+        ];
+
+        // Three required criteria match; the bedroom preference does not.
+        $url = '/api/v1/properties/match';
+        $this->postJson($url, ['filters' => $filters])->assertOk()
+            ->assertJsonPath('data.pagination.total', 1)
+            ->assertJsonPath('data.items.0.match_score', 75)
+            ->assertJsonPath('data.items.0.property.id', $property->id);
+        $this->postJson($url, ['filters' => $filters, 'minimum_match_score' => 80])->assertOk()
+            ->assertJsonPath('data.pagination.total', 0);
+
+        // Even with other criteria matching, the budget cannot be exceeded.
+        $filters['bedrooms'] = 1;
+        $filters['max_price'] = 49;
+        $this->postJson($url, ['filters' => $filters])->assertOk()
+            ->assertJsonPath('data.pagination.total', 0);
+        $filters['max_price'] = 60;
+        $this->postJson($url, ['filters' => $filters, 'minimum_match_score' => 100])->assertOk()
+            ->assertJsonPath('data.items.0.match_score', 100);
+    }
+
+    public function test_saved_searches_have_a_limit_and_normalized_duplicate_detection(): void
+    {
+        [, , $seeker] = $this->fixture();
+        Sanctum::actingAs($seeker);
+        $url = '/api/v1/saved-searches';
+        $this->postJson($url, [
+            'name' => 'First',
+            'filters' => ['rental_period' => 'daily', 'max_price' => 60],
+        ])->assertCreated();
+        $this->postJson($url, [
+            'name' => 'Same filters',
+            'filters' => ['max_price' => '60.000', 'rental_period' => 'daily'],
+        ])->assertStatus(409);
+
+        for ($i = 1; $i <= 9; $i++) {
+            $this->postJson($url, [
+                'name' => 'Search '.$i,
+                'filters' => ['bedrooms' => $i],
+            ])->assertCreated();
+        }
+        $this->postJson($url, [
+            'name' => 'One too many',
+            'filters' => ['bedrooms' => 10],
+        ])->assertStatus(409);
+        $this->assertSame(10, $seeker->savedSearches()->count());
+    }
+
     private function fixture(): array
     {
         $owner=User::factory()->create(['role'=>UserRole::OWNER,'phone'=>'+962790000001']);

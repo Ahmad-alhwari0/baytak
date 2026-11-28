@@ -1,5 +1,6 @@
 <?php
 namespace App\Services\Property;
+use App\Enums\UserRole;
 use App\Models\IdentityVerification;
 use App\Models\Property;
 use App\Models\User;
@@ -45,7 +46,7 @@ class IdentityService
                 $record=IdentityVerification::where('user_id',$owner->id)->latest('id')->lockForUpdate()->firstOrFail();
                 abort_unless($record->id===$target->id && in_array($record->status,['pending','under_review'],true),409);
                 if ($data['decision']==='approved') {
-                    abort_unless($owner->role->value==='owner' && $owner->status->value==='active' && $owner->email_verified_at!==null,409);
+                    abort_unless($owner->role === UserRole::OWNER && $owner->isActiveAndVerified(),409);
                     abort_unless(Storage::disk('local')->exists($record->id_front_path) && Storage::disk('local')->exists($record->id_back_path),409);
                     $record->legal_full_name=$data['legal_full_name'];
                     $record->national_id_encrypted=$data['national_id'];

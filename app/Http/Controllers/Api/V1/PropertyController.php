@@ -6,6 +6,7 @@ use App\Models\Amenity;
 use App\Models\Location;
 use App\Models\Property;
 use App\Support\ApiResponse;
+use App\Support\PaginatedResponse;
 use App\Services\Activity\PropertyViewService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -14,13 +15,15 @@ class PropertyController extends Controller
 {
     public function locations()
     {
-        return ApiResponse::success(Location::where('is_active',true)->where(fn ($q) => $q->whereNull('parent_id')->orWhereHas('parent',fn ($p) => $p->where('is_active',true)))->orderBy('name_en')->get());
+        return ApiResponse::success(Location::available()->orderBy('name_en')->get());
     }
     public function amenities(Request $request)
     {
         $data=$request->validate(['property_type'=>['sometimes',Rule::in(Property::TYPES)]]);
         $query=Amenity::where('is_active',true);
-        if (isset($data['property_type'])) $query->where(fn ($q) => $q->whereNull('applicable_types')->orWhereJsonContains('applicable_types',$data['property_type']));
+        if (isset($data['property_type'])) {
+            $query->forPropertyType($data['property_type']);
+        }
         return ApiResponse::success($query->orderBy('name_en')->get());
     }
     public function index(Request $request)
@@ -52,7 +55,10 @@ class PropertyController extends Controller
         });
         foreach ($data['amenity_ids'] ?? [] as $id) $query->whereHas('amenities',fn ($q) => $q->where('amenities.id',$id)->where('amenities.is_active',true));
         $page=$query->latest('published_at')->latest('id')->paginate($data['per_page'] ?? 15);
-        return ApiResponse::success(['items'=>PropertyResource::collection($page->getCollection())->resolve($request),'pagination'=>['current_page'=>$page->currentPage(),'last_page'=>$page->lastPage(),'per_page'=>$page->perPage(),'total'=>$page->total()]]);
+        return ApiResponse::success(PaginatedResponse::data(
+            $page,
+            PropertyResource::collection($page->getCollection())->resolve($request)
+        ));
     }
     public function show(Request $request,int $property)
     {
@@ -63,19 +69,28 @@ class PropertyController extends Controller
     public function image(int $property,int $image)
     {
         $photo=Property::visible()->findOrFail($property)->images()->findOrFail($image);
-        abort_unless(Storage::disk('local')->exists($photo->image_path),404);
-        return Storage::disk('local')->response($photo->image_path,'property-photo.jpg',['Content-Type'=>'image/jpeg','Cache-Control'=>'no-store','X-Content-Type-Options'=>'nosniff']);
+        return $this->photoResponse($photo->image_path);
     }
     public function privateImage(Request $request,int $property,int $image)
     {
         $query=Property::query();
         if ($request->user()->role->value!=='admin') $query->where('owner_id',$request->user()->id);
         $photo=$query->findOrFail($property)->images()->findOrFail($image);
-        abort_unless(Storage::disk('local')->exists($photo->image_path),404);
-        return Storage::disk('local')->response($photo->image_path,'property-photo.jpg',['Content-Type'=>'image/jpeg','Cache-Control'=>'no-store','X-Content-Type-Options'=>'nosniff']);
+        return $this->photoResponse($photo->image_path);
     }
+    private function photoResponse(string $path)
+    {
+        abort_unless(Storage::disk('local')->exists($path), 404);
+
+        return Storage::disk('local')->response($path, 'property-photo.jpg', [
+            'Content-Type' => 'image/jpeg',
+            'Cache-Control' => 'no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
     private function visible()
     {
-        return Property::visible()->with(['location','images','prices'=>fn ($q) => $q->where('is_active',true),'amenities'=>fn ($q) => $q->where('amenities.is_active',true)]);
+        return Property::visible()->withPublicDetails();
     }
 }

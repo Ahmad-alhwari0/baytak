@@ -8,6 +8,6 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        // Seeders will be registered as features are implemented.
+        $this->call(BaytakCatalogSeeder::class);
     }
 }

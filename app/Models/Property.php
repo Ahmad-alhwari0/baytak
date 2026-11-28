@@ -1,6 +1,5 @@
 <?php
 namespace App\Models;
-use App\Enums\UserStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -22,13 +21,22 @@ class Property extends Model
     public function prices(): HasMany { return $this->hasMany(PropertyPrice::class); }
     public function amenities(): BelongsToMany { return $this->belongsToMany(Amenity::class, 'property_amenities'); }
     public function verifications(): HasMany { return $this->hasMany(PropertyVerification::class); }
+    public function scopeWithPublicDetails(Builder $query): Builder
+    {
+        return $query->with([
+            'location',
+            'images',
+            'prices' => fn ($prices) => $prices->where('is_active', true),
+            'amenities' => fn ($amenities) => $amenities->where('amenities.is_active', true),
+        ]);
+    }
+
     public function scopeVisible(Builder $query): Builder
     {
-        $today = now('Asia/Amman')->toDateString();
-        return $query->where('properties.status','published')
-            ->whereHas('owner', fn ($q) => $q->where('status',UserStatus::ACTIVE->value)->whereNotNull('email_verified_at'))
-            ->whereHas('location', fn ($q) => $q->where('is_active',true)->where(fn ($q) => $q->whereNull('parent_id')->orWhereHas('parent', fn ($p) => $p->where('is_active',true))))
-            ->whereExists(fn ($q) => $q->selectRaw('1')->from('identity_verifications')->whereColumn('identity_verifications.user_id','properties.owner_id')->where('status','approved')->where(fn ($q) => $q->whereNull('document_expires_at')->orWhere('document_expires_at','>=',$today)))
-            ->whereHas('verifications', fn ($q) => $q->where('status','approved')->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at','>=',$today)));
+        return $query->where('properties.status', 'published')
+            ->whereHas('owner', fn ($owner) => $owner->activeAndVerified()
+                ->whereHas('identityVerifications', fn ($identity) => $identity->currentApproved()))
+            ->whereHas('location', fn ($location) => $location->available())
+            ->whereHas('verifications', fn ($verification) => $verification->currentApproved());
     }
 }

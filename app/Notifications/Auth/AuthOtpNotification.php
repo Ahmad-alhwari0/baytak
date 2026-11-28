@@ -4,7 +4,6 @@ namespace App\Notifications\Auth;
 
 use App\Enums\AuthTokenPurpose;
 use App\Enums\UserRole;
-use App\Enums\UserStatus;
 use App\Models\AuthToken;
 use App\Models\User;
 use DateTime;
@@ -53,7 +52,7 @@ class AuthOtpNotification extends Notification implements ShouldQueue, ShouldBeE
         $now = now();
 
         if ($channel !== 'mail' || !($notifiable instanceof User)
-            || $notifiable->trashed() || $notifiable->status !== UserStatus::ACTIVE
+            || !$notifiable->isActive()
             || $notifiable->email !== $this->recipientEmail || $now->gte($this->expiresAt)) {
             return false;
         }

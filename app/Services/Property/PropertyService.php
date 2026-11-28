@@ -1,11 +1,10 @@
 <?php
 namespace App\Services\Property;
-use App\Enums\UserStatus;
+use App\Enums\UserRole;
 use App\Jobs\NotifyPropertyPublished;
 use App\Support\Money;
 use App\Models\Amenity;
 use App\Models\Booking;
-use App\Models\IdentityVerification;
 use App\Models\Location;
 use App\Models\Property;
 use App\Models\PropertyVerification;
@@ -45,12 +44,16 @@ class PropertyService
     private function syncAmenities(Property $property, array $data): void
     {
         $ids = $data['amenity_ids'] ?? $property->amenities()->pluck('amenities.id')->all();
-        $count = Amenity::query()->whereIn('id',$ids)->where('is_active',true)
-            ->where(fn ($q) => $q->whereNull('applicable_types')->orWhereJsonContains('applicable_types',$property->property_type))->count();
+        $count = Amenity::whereIn('id', $ids)
+            ->where('is_active', true)
+            ->forPropertyType($property->property_type)
+            ->count();
         if ($count !== count($ids)) {
             throw ValidationException::withMessages(['amenity_ids'=>['One or more amenities are inactive or unsuitable.']]);
         }
-        if (array_key_exists('amenity_ids',$data)) $property->amenities()->sync($ids);
+        if (array_key_exists('amenity_ids', $data)) {
+            $property->amenities()->sync($ids);
+        }
     }
     public function setPrices(User $owner, int $id, array $prices): Property
     {
@@ -145,48 +148,69 @@ class PropertyService
             throw $e;
         }
     }
-    public function review(User $admin,int $id,array $data): Property
+    public function review(User $admin, int $id, array $data): Property
     {
-        return DB::transaction(function () use ($admin,$id,$data) {
-            $property=Property::lockForUpdate()->findOrFail($id);
-            abort_unless($property->status==='pending_review',409);
-            $verification=$property->verifications()->whereIn('status',['pending','under_review'])->latest('id')->lockForUpdate()->firstOrFail();
-            $approved=$data['decision']==='approved';
+        return DB::transaction(function () use ($admin, $id, $data) {
+            $property = Property::lockForUpdate()->findOrFail($id);
+            abort_unless($property->status === 'pending_review', 409);
+
+            $verification = $property->verifications()
+                ->whereIn('status', ['pending', 'under_review'])
+                ->latest('id')->lockForUpdate()->firstOrFail();
+            $approved = $data['decision'] === 'approved';
+
             if ($approved) {
                 $this->assertReady($property);
-                abort_unless(Storage::disk('local')->exists($verification->document_path),409);
-                $property->verifications()->where('status','approved')->update(['status'=>'revoked']);
+                abort_unless(Storage::disk('local')->exists($verification->document_path), 409);
+                $property->verifications()->where('status', 'approved')->update(['status' => 'revoked']);
+
                 if (!empty($data['document_number'])) {
-                    $verification->document_number_encrypted=$data['document_number'];
-                    $verification->document_number_hash=hash_hmac('sha256','property-document:'.$data['document_number'],(string) config('app.key'));
+                    $verification->document_number_encrypted = $data['document_number'];
+                    $verification->document_number_hash = hash_hmac('sha256', 'property-document:'.$data['document_number'], (string) config('app.key'));
                 }
-                $verification->expires_at=$data['expires_at'] ?? null;
+                $verification->expires_at = $data['expires_at'] ?? null;
             }
-            $verification->status=$data['decision'];
-            $verification->reviewed_by=$admin->id;
-            $verification->reviewed_at=now();
-            $verification->rejection_reason=$data['rejection_reason'] ?? null;
-            $verification->admin_notes=$data['admin_notes'] ?? null;
+
+            // Store the admin's decision on the ownership verification.
+            $verification->status = $data['decision'];
+            $verification->reviewed_by = $admin->id;
+            $verification->reviewed_at = now();
+            $verification->rejection_reason = $data['rejection_reason'] ?? null;
+            $verification->admin_notes = $data['admin_notes'] ?? null;
             $verification->save();
-            $property->status=$approved?'published':'rejected';
-            $property->reviewed_by=$admin->id;
-            $property->reviewed_at=now();
-            $property->rejection_reason=$approved?null:$verification->rejection_reason;
-            $property->published_at=$approved?now():null;
+
+            // Publish the property only after approval.
+            $property->status = $approved ? 'published' : 'rejected';
+            $property->reviewed_by = $admin->id;
+            $property->reviewed_at = now();
+            $property->rejection_reason = $approved ? null : $verification->rejection_reason;
+            $property->published_at = $approved ? now() : null;
             $property->save();
+
             if ($approved) {
-                $drops=[];
-                foreach ($property->prices()->where('is_active',true)->get() as $price) {
-                    $old=$price->last_published_price;
-                    if ($old!==null && Money::fils($price->price)<Money::fils($old)) $drops[$price->rental_period]=['old'=>(string)$old,'new'=>$price->price];
-                    $price->last_published_price=$price->price;
-                    $price->save();
-                }
-                NotifyPropertyPublished::dispatch($property->id,$drops,(string)Str::uuid());
+                $this->notifyPublished($property);
             }
+
             return $property->refresh()->load(self::RELATIONS);
         });
     }
+
+    // Compare with the last published price, not an intermediate draft price.
+    private function notifyPublished(Property $property): void
+    {
+        $drops = [];
+        foreach ($property->prices()->where('is_active', true)->get() as $price) {
+            $old = $price->last_published_price;
+            if ($old !== null && Money::fils($price->price) < Money::fils($old)) {
+                $drops[$price->rental_period] = ['old' => (string) $old, 'new' => $price->price];
+            }
+            $price->last_published_price = $price->price;
+            $price->save();
+        }
+
+        NotifyPropertyPublished::dispatch($property->id, $drops, (string) Str::uuid());
+    }
+
     public function unpublish(User $owner,int $id): Property
     {
         return DB::transaction(function () use ($owner,$id) {
@@ -223,30 +247,67 @@ class PropertyService
             $property->status='archived'; $property->save(); $property->delete();
         });
     }
-    private function editable(User $owner,int $id): Property
+    private function editable(User $owner, int $id): Property
     {
-        $property=Property::where('owner_id',$owner->id)->lockForUpdate()->findOrFail($id);
-        abort_unless(in_array($property->status,['draft','rejected','unpublished'],true),409);
-        abort_if(Booking::where('property_id',$property->id)->where(fn ($q) => $q->blocking()->orWhere(fn ($q) => $q->where('status','pending')->where('expires_at','>',now())))->lockForUpdate()->first(['id']),409,'Resolve active booking requests and stays before editing or archiving.');
+        $property = Property::where('owner_id', $owner->id)->lockForUpdate()->findOrFail($id);
+        abort_unless(in_array($property->status, ['draft', 'rejected', 'unpublished'], true), 409);
+
+        // Do not edit the details of a property while a booking is still active.
+        $activeBooking = Booking::where('property_id', $property->id)
+            ->where(fn ($query) => $query->blocking()->orWhere(fn ($pending) => $pending->pendingResponse()))
+            ->lockForUpdate()->first(['id']);
+
+        abort_if($activeBooking, 409, 'Resolve active booking requests and stays before editing or archiving.');
+
         return $property;
     }
+
     private function assertReady(Property $property): void
     {
-        $owner=User::lockForUpdate()->findOrFail($property->owner_id);
-        $errors=[];
-        if ($property->check_out_time>$property->check_in_time) $errors['check_out_time']=['Check-out time must not be later than check-in time.'];
-        if ($owner->status!==UserStatus::ACTIVE || !$owner->email_verified_at || $owner->role->value!=='owner') $errors['owner']=['Owner account is not eligible.'];
-        if (!$owner->phone) $errors['phone']=['Owner must supply a phone number.'];
-        if (!IdentityVerification::currentApproved()->where('user_id',$owner->id)->exists()) $errors['identity']=['Approved identity verification is required.'];
-        foreach (['title','description','location_id','area','latitude','longitude','address_details'] as $field) {
-            if ($property->{$field}===null || $property->{$field}==='') $errors[$field]=['This field is required for submission.'];
+        $owner = User::lockForUpdate()->findOrFail($property->owner_id);
+        $errors = [];
+
+        if ($property->check_out_time > $property->check_in_time) {
+            $errors['check_out_time'] = ['Check-out time must not be later than check-in time.'];
         }
-        if (!Location::whereKey($property->location_id)->where('is_active',true)->where(fn ($q) => $q->whereNull('parent_id')->orWhereHas('parent',fn ($p) => $p->where('is_active',true)))->exists()) $errors['location_id']=['An active location is required.'];
-        if (in_array($property->property_type,['apartment','student_apartment'],true) && !$property->furnishing_status) $errors['furnishing_status']=['Furnishing status is required.'];
-        if ($property->images()->count()<3 || !$property->images()->where('is_primary',true)->exists()) $errors['images']=['At least three photos and one primary photo are required.'];
-        if (!$property->prices()->where('is_active',true)->exists()) $errors['prices']=['At least one rental price is required.'];
-        if ($errors) throw ValidationException::withMessages($errors);
+
+        // Owner requirements.
+        if (!$owner->isActiveAndVerified() || $owner->role !== UserRole::OWNER) {
+            $errors['owner'] = ['Owner account is not eligible.'];
+        }
+        if (!$owner->phone) {
+            $errors['phone'] = ['Owner must supply a phone number.'];
+        }
+        if (!$owner->identityVerifications()->currentApproved()->exists()) {
+            $errors['identity'] = ['Approved identity verification is required.'];
+        }
+
+        // Property information and location.
+        foreach (['title', 'description', 'location_id', 'area', 'latitude', 'longitude', 'address_details'] as $field) {
+            if ($property->{$field} === null || $property->{$field} === '') {
+                $errors[$field] = ['This field is required for submission.'];
+            }
+        }
+        if (!Location::available()->whereKey($property->location_id)->exists()) {
+            $errors['location_id'] = ['An active location is required.'];
+        }
+        if (in_array($property->property_type, ['apartment', 'student_apartment'], true) && !$property->furnishing_status) {
+            $errors['furnishing_status'] = ['Furnishing status is required.'];
+        }
+
+        // A listing needs photos and a rental price before review.
+        if ($property->images()->count() < 3 || !$property->images()->where('is_primary', true)->exists()) {
+            $errors['images'] = ['At least three photos and one primary photo are required.'];
+        }
+        if (!$property->prices()->where('is_active', true)->exists()) {
+            $errors['prices'] = ['At least one rental price is required.'];
+        }
+
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
     }
+
     private function jpeg(UploadedFile $file): string
     {
         if (!function_exists('imagecreatefromstring')) throw new RuntimeException('PHP GD extension is required.');

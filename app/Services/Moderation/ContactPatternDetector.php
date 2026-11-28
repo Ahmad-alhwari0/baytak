@@ -98,13 +98,7 @@ class ContactPatternDetector
 
         ];
 
-        foreach ($patterns as $pattern) {
-            if (preg_match($pattern, $message) === 1) {
-                return true;
-            }
-        }
-
-        return false;
+        return $this->matchesAny($message, $patterns);
     }
 
     private function containsEmailAddress(string $message): bool
@@ -126,13 +120,7 @@ class ContactPatternDetector
 
         ];
 
-        foreach ($patterns as $pattern) {
-            if (preg_match($pattern, $message) === 1) {
-                return true;
-            }
-        }
-
-        return false;
+        return $this->matchesAny($message, $patterns);
     }
 
     private function containsSocialContact(string $message): bool
@@ -157,6 +145,11 @@ class ContactPatternDetector
 
         ];
 
+        return $this->matchesAny($message, $patterns);
+    }
+
+    private function matchesAny(string $message, array $patterns): bool
+    {
         foreach ($patterns as $pattern) {
             if (preg_match($pattern, $message) === 1) {
                 return true;

@@ -10,7 +10,6 @@ use App\Http\Requests\Auth\EmailRequest;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Requests\Auth\ResetPasswordRequest;
-use App\Http\Resources\UserResource;
 use App\Services\Auth\AuthService;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -108,14 +107,6 @@ class AuthController extends Controller
             return ApiResponse::error(message: 'Invalid credentials or verification code.', status: 401);
         }
 
-        return ApiResponse::success(data: [
-            'access_token' => $result['token']->plainTextToken,
-            'token_type' => 'Bearer',
-            'expires_at' => $result['token']->accessToken->expires_at?->toISOString(),
-            'user' => UserResource::make($result['user'])->resolve($request),
-        ], message: 'Logged in successfully.')->withHeaders([
-            'Cache-Control' => 'no-store',
-            'Pragma' => 'no-cache',
-        ]);
+        return ApiResponse::authenticated($result, $request);
     }
 }

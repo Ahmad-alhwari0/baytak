@@ -2,7 +2,9 @@
 
 namespace App\Support;
 
+use App\Http\Resources\UserResource;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class ApiResponse
 {
@@ -16,6 +18,19 @@ class ApiResponse
             'message' => $message,
             'data' => $data,
         ], $status);
+    }
+
+    public static function authenticated(array $result, Request $request): JsonResponse
+    {
+        return self::success(data: [
+            'access_token' => $result['token']->plainTextToken,
+            'token_type' => 'Bearer',
+            'expires_at' => $result['token']->accessToken->expires_at?->toISOString(),
+            'user' => UserResource::make($result['user'])->resolve($request),
+        ], message: 'Logged in successfully.')->withHeaders([
+            'Cache-Control' => 'no-store',
+            'Pragma' => 'no-cache',
+        ]);
     }
 
     public static function error(

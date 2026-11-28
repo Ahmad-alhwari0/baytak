@@ -11,6 +11,8 @@ class IdentityVerification extends Model
     public function user(): BelongsTo { return $this->belongsTo(User::class); }
     public function scopeCurrentApproved(Builder $query): Builder
     {
-        return $query->where('status','approved')->where(fn ($q) => $q->whereNull('document_expires_at')->orWhere('document_expires_at','>=',now('Asia/Amman')->toDateString()));
+        return $query->where('status', 'approved')
+            ->where(fn ($verification) => $verification->whereNull('document_expires_at')
+                ->orWhere('document_expires_at', '>=', now('Asia/Amman')->toDateString()));
     }
 }

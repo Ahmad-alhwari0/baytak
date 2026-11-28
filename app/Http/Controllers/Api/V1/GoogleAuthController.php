@@ -2,21 +2,21 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
+use App\Services\Auth\AuthService;
 use App\Services\Auth\GoogleAuthService;
 use App\Support\ApiResponse;
+use App\Support\PasswordRules;
+use Exception;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\InvalidStateException;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use UnexpectedValueException;
-use Exception;
-use App\Enums\UserRole;
-use App\Http\Resources\UserResource;
-use App\Services\Auth\AuthService;
-use Illuminate\Http\Exceptions\HttpResponseException;
-use Illuminate\Validation\Rule;
 
 class GoogleAuthController extends Controller
 {
@@ -66,6 +66,7 @@ class GoogleAuthController extends Controller
                 'Referrer-Policy' => 'no-referrer',
             ]);
     }
+
     public function session(Request $request): JsonResponse
     {
         $identity = $this->pendingIdentity($request);
@@ -81,6 +82,7 @@ class GoogleAuthController extends Controller
             'Referrer-Policy' => 'no-referrer',
         ]);
     }
+
     public function register(Request $request): JsonResponse
     {
         $identity = $this->pendingIdentity($request);
@@ -114,6 +116,7 @@ class GoogleAuthController extends Controller
             status: 202
         );
     }
+
     public function verify(Request $request): JsonResponse
     {
         $identity = $this->pendingIdentity($request);
@@ -148,6 +151,7 @@ class GoogleAuthController extends Controller
 
         return $this->tokenResponse($result, $request);
     }
+
     public function login(Request $request): JsonResponse
     {
         $identity = $this->pendingIdentity($request);
@@ -165,20 +169,7 @@ class GoogleAuthController extends Controller
         $identity = $this->pendingIdentity($request);
 
         $data = $request->validate([
-            'password' => [
-                'bail',
-                'required',
-                'string',
-                'max:72',
-                function ($attribute, $value, $fail) {
-                    if (
-                        strlen($value) > 72
-                        || str_contains($value, "\0")
-                    ) {
-                        $fail('Invalid password format.');
-                    }
-                },
-            ],
+            'password' => PasswordRules::existingPassword(),
         ]);
 
         $result = $this->authService->linkGoogleAccount(
@@ -189,6 +180,7 @@ class GoogleAuthController extends Controller
 
         return $this->tokenResponse($result, $request);
     }
+
     private function pendingIdentity(Request $request): array
     {
         $identity = $request->session()->get('google.identity');
@@ -224,20 +216,6 @@ class GoogleAuthController extends Controller
         $request->session()->forget('google.identity');
         $request->session()->regenerate(true);
 
-        return ApiResponse::success(
-            data: [
-                'access_token' => $result['token']->plainTextToken,
-                'token_type' => 'Bearer',
-                'expires_at' => $result['token']
-                    ->accessToken->expires_at?->toISOString(),
-                'user' => UserResource::make(
-                    $result['user']
-                )->resolve($request),
-            ],
-            message: 'Logged in successfully.'
-        )->withHeaders([
-            'Cache-Control' => 'no-store',
-            'Pragma' => 'no-cache',
-        ]);
+        return ApiResponse::authenticated($result, $request);
     }
 }

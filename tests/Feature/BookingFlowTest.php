@@ -112,6 +112,70 @@ class BookingFlowTest extends TestCase
         $this->assertDatabaseHas('bookings',['id'=>$id,'status'=>'completed']);
         $this->assertSame($reference,Payout::where('booking_id',$id)->firstOrFail()->provider_reference);
     }
+    public function test_platform_coupon_does_not_reduce_owner_payout(): void
+    {
+        [$property, $owner, $seeker, $admin] = $this->fixture();
+        Sanctum::actingAs($admin);
+        $this->postJson('/api/v1/admin/discounts', [
+            'name' => 'Platform coupon',
+            'scope' => 'platform',
+            'code' => 'PLATFORM10',
+            'discount_type' => 'fixed',
+            'value' => '10.000',
+            'starts_at' => now()->subDay()->format('Y-m-d H:i:s'),
+            'ends_at' => now()->addWeek()->format('Y-m-d H:i:s'),
+        ])->assertCreated();
+
+        Sanctum::actingAs($seeker);
+        $id = $this->postJson('/api/v1/bookings', $this->payload($property) + ['coupon_code' => 'PLATFORM10'])
+            ->assertCreated()
+            ->assertJsonPath('data.subtotal', '100.000')
+            ->assertJsonPath('data.owner_discount_amount', '0.000')
+            ->assertJsonPath('data.platform_discount_amount', '10.000')
+            ->assertJsonPath('data.total_amount', '90.000')
+            ->assertJsonPath('data.commission_amount', '5.000')
+            ->assertJsonPath('data.owner_amount', '95.000')
+            ->json('data.id');
+
+        Sanctum::actingAs($owner);
+        $this->postJson('/api/v1/owner/bookings/'.$id.'/decision', ['decision' => 'approved'])->assertOk();
+        Sanctum::actingAs($seeker);
+        $this->postJson('/api/v1/bookings/'.$id.'/pay', ['payment_method' => 'card'])->assertOk();
+        $this->assertDatabaseHas('payments', ['booking_id' => $id, 'amount' => '90.000']);
+        $this->assertDatabaseHas('payouts', ['booking_id' => $id, 'gross_amount' => '100.000', 'net_amount' => '95.000']);
+    }
+
+    public function test_owner_block_prevents_overlapping_booking_until_removed(): void
+    {
+        [$property, $owner, $seeker] = $this->fixture();
+        $url = '/api/v1/owner/properties/'.$property->id.'/availability-blocks';
+        Sanctum::actingAs($owner);
+        $block = $this->postJson($url, [
+            'start_date' => '2026-12-01',
+            'end_date' => '2026-12-03',
+            'reason' => 'maintenance',
+        ])->assertCreated()->json('data.id');
+
+        $this->postJson($url, [
+            'start_date' => '2026-12-02',
+            'end_date' => '2026-12-04',
+            'reason' => 'maintenance',
+        ])->assertStatus(409);
+
+        Sanctum::actingAs($seeker);
+        $availability = '/api/v1/properties/'.$property->id.'/availability';
+        $this->getJson($availability.'?start_date=2026-12-01&end_date=2026-12-03')
+            ->assertOk()->assertJsonPath('data.available', false);
+        $this->getJson($availability.'?start_date=2026-12-03&end_date=2026-12-04')
+            ->assertOk()->assertJsonPath('data.available', true);
+        $this->postJson('/api/v1/bookings', $this->payload($property))->assertStatus(409);
+
+        Sanctum::actingAs($owner);
+        $this->deleteJson($url.'/'.$block)->assertOk();
+        Sanctum::actingAs($seeker);
+        $this->postJson('/api/v1/bookings', $this->payload($property))->assertCreated();
+    }
+
     private function confirmed(Property $property,User $owner,User $seeker): int
     {
         Sanctum::actingAs($seeker);

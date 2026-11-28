@@ -98,7 +98,7 @@ class AuthService
             $user = $this->findUserForUpdate($email);
             $matches = $this->passwordMatches($user, $password);
 
-            if (!$matches || !$this->isVerified($user) || $user->role === UserRole::ADMIN) {
+            if (!$matches || !$user?->isActiveAndVerified() || $user->role === UserRole::ADMIN) {
                 return null;
             }
 
@@ -112,7 +112,7 @@ class AuthService
             $user = $this->findUserForUpdate($email);
             $matches = $this->passwordMatches($user, $password);
 
-            return $matches && $this->isVerified($user) && $user->role === UserRole::ADMIN
+            return $matches && $user?->isActiveAndVerified() && $user->role === UserRole::ADMIN
                 && $this->issueOtp($user, AuthTokenPurpose::ADMIN_LOGIN);
         }, attempts: 3);
     }
@@ -128,7 +128,7 @@ class AuthService
             $matches = $this->passwordMatches($user, $password);
 
             if (
-                !$matches || !$this->isVerified($user) || $user->role !== UserRole::ADMIN
+                !$matches || !$user?->isActiveAndVerified() || $user->role !== UserRole::ADMIN
                 || !$this->authTokenService->verifyAndConsume($user, AuthTokenPurpose::ADMIN_LOGIN, $code)
             ) {
                 return null;
@@ -143,7 +143,7 @@ class AuthService
         return DB::transaction(function () use ($email): bool {
             $user = $this->findUserForUpdate($email);
 
-            return $this->isVerified($user) && $user->password !== null
+            return $user?->isActiveAndVerified() && $user->password !== null
                 && $this->issueOtp($user, AuthTokenPurpose::PASSWORD_RESET);
         }, attempts: 3);
     }
@@ -157,7 +157,7 @@ class AuthService
             $user = $this->findUserForUpdate($email);
 
             if (
-                !$this->isVerified($user) || $user->password === null
+                !$user?->isActiveAndVerified() || $user->password === null
                 || !$this->authTokenService->verifyAndConsume($user, AuthTokenPurpose::PASSWORD_RESET, $code)
             ) {
                 return false;
@@ -174,20 +174,15 @@ class AuthService
         }, attempts: 3);
     }
 
-    public function loginWithGoogle(
-        string $googleId,
-        string $email
-    ): ?array {
+    /** @return array{user: User, token: NewAccessToken}|null */
+    public function loginWithGoogle(string $googleId, string $email): ?array
+    {
         return DB::transaction(function () use ($googleId, $email): ?array {
             $user = $this->findUserForUpdate($email);
 
             if (
-                !$this->isVerified($user)
+                !$this->isVerifiedMarketplaceUser($user)
                 || $user->google_id !== $googleId
-                || !in_array($user->role, [
-                    UserRole::SEEKER,
-                    UserRole::OWNER,
-                ], true)
             ) {
                 return null;
             }
@@ -196,6 +191,7 @@ class AuthService
         }, attempts: 3);
     }
 
+    /** @return array{user: User, token: NewAccessToken}|null */
     public function completeGoogleRegistration(
         string $googleId,
         string $fullName,
@@ -219,10 +215,7 @@ class AuthService
                     return null;
                 }
 
-                if (User::withTrashed()
-                    ->where('google_id', $googleId)
-                    ->exists()
-                ) {
+                if ($this->googleIdExists($googleId)) {
                     return null;
                 }
 
@@ -268,20 +261,13 @@ class AuthService
 
                 if (
                     !$matches
-                    || !$this->isVerified($user)
+                    || !$this->isVerifiedMarketplaceUser($user)
                     || $user->google_id !== null
-                    || !in_array($user->role, [
-                        UserRole::SEEKER,
-                        UserRole::OWNER,
-                    ], true)
                 ) {
                     return null;
                 }
 
-                if (User::withTrashed()
-                    ->where('google_id', $googleId)
-                    ->exists()
-                ) {
+                if ($this->googleIdExists($googleId)) {
                     return null;
                 }
 
@@ -310,15 +296,20 @@ class AuthService
 
     private function isPending(?User $user): bool
     {
-        return $user !== null && !$user->trashed() && $user->status === UserStatus::ACTIVE
+        return $user?->isActive()
             && $user->email_verified_at === null && $user->google_id === null
             && in_array($user->role, [UserRole::SEEKER, UserRole::OWNER], true);
     }
 
-    private function isVerified(?User $user): bool
+    private function isVerifiedMarketplaceUser(?User $user): bool
     {
-        return $user !== null && !$user->trashed() && $user->status === UserStatus::ACTIVE
-            && $user->email_verified_at !== null;
+        return $user?->isActiveAndVerified()
+            && in_array($user->role, [UserRole::SEEKER, UserRole::OWNER], true);
+    }
+
+    private function googleIdExists(string $googleId): bool
+    {
+        return User::withTrashed()->where('google_id', $googleId)->exists();
     }
 
     private function passwordMatches(?User $user, #[SensitiveParameter] string $password): bool

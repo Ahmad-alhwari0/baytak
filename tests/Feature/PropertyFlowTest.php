@@ -1,9 +1,11 @@
 <?php
 namespace Tests\Feature;
 use App\Enums\UserRole;
+use App\Models\Amenity;
 use App\Models\IdentityVerification;
 use App\Models\Location;
 use App\Models\Property;
+use App\Models\PropertyVerification;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -66,4 +68,92 @@ class PropertyFlowTest extends TestCase
         Sanctum::actingAs(User::factory()->create(['role'=>UserRole::SEEKER]));
         $this->postJson('/api/v1/owner/properties',['property_type'=>'farm'])->assertForbidden();
     }
+
+    public function test_published_property_requires_current_verifications_and_available_location(): void
+    {
+        $owner = User::factory()->create(['role' => UserRole::OWNER]);
+        $governorate = Location::create([
+            'name_ar' => 'Amman', 'name_en' => 'Amman', 'slug' => 'amman', 'type' => 'governorate',
+        ]);
+        $area = Location::create([
+            'name_ar' => 'Test Area', 'name_en' => 'Test Area', 'slug' => 'test-area',
+            'type' => 'area', 'parent_id' => $governorate->id,
+        ]);
+        $identity = new IdentityVerification();
+        $identity->forceFill([
+            'user_id' => $owner->id, 'status' => 'approved',
+            'id_front_path' => 'test/front.jpg', 'id_back_path' => 'test/back.jpg',
+        ])->save();
+        $property = new Property();
+        $property->forceFill([
+            'owner_id' => $owner->id, 'location_id' => $area->id,
+            'property_type' => 'apartment', 'status' => 'published',
+        ])->save();
+        $verification = new PropertyVerification();
+        $verification->forceFill([
+            'property_id' => $property->id, 'submitted_by' => $owner->id,
+            'status' => 'approved', 'document_type' => 'title_deed',
+            'document_path' => 'test/deed.jpg', 'document_hash' => str_repeat('a', 64),
+        ])->save();
+
+        $visible = fn () => Property::visible()->whereKey($property->id)->exists();
+        $today = now('Asia/Amman')->toDateString();
+        $yesterday = now('Asia/Amman')->subDay()->toDateString();
+        $this->assertTrue($visible());
+
+        $identity->document_expires_at = $yesterday;
+        $identity->save();
+        $this->assertFalse($visible());
+        $identity->document_expires_at = $today;
+        $identity->save();
+        $this->assertTrue($visible());
+
+        $verification->expires_at = $yesterday;
+        $verification->save();
+        $this->assertFalse($visible());
+        $verification->expires_at = $today;
+        $verification->save();
+        $this->assertTrue($visible());
+
+        $governorate->update(['is_active' => false]);
+        $this->assertFalse($visible());
+        $this->assertFalse(Location::available()->whereKey($area->id)->exists());
+        $governorate->update(['is_active' => true]);
+        $this->assertTrue($visible());
+
+        $verification->status = 'revoked';
+        $verification->save();
+        $this->assertFalse($visible());
+    }
+
+    public function test_amenities_must_be_compatible_with_property_type(): void
+    {
+        $general = Amenity::create([
+            'name_ar' => 'WiFi', 'name_en' => 'WiFi', 'slug' => 'wifi',
+            'applicable_types' => null, 'is_active' => true,
+        ]);
+        $farmOnly = Amenity::create([
+            'name_ar' => 'Pool', 'name_en' => 'Pool', 'slug' => 'pool',
+            'applicable_types' => ['farm'], 'is_active' => true,
+        ]);
+        $inactive = Amenity::create([
+            'name_ar' => 'Parking', 'name_en' => 'Parking', 'slug' => 'parking',
+            'applicable_types' => null, 'is_active' => false,
+        ]);
+        $this->getJson('/api/v1/amenities?property_type=apartment')
+            ->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $general->id);
+
+        Sanctum::actingAs(User::factory()->create(['role' => UserRole::OWNER]));
+        $this->postJson('/api/v1/owner/properties', [
+            'property_type' => 'apartment', 'amenity_ids' => [$farmOnly->id],
+        ])->assertUnprocessable()->assertJsonValidationErrors('amenity_ids');
+        $this->postJson('/api/v1/owner/properties', [
+            'property_type' => 'apartment', 'amenity_ids' => [$inactive->id],
+        ])->assertUnprocessable();
+        $this->postJson('/api/v1/owner/properties', [
+            'property_type' => 'farm', 'amenity_ids' => [$general->id, $farmOnly->id],
+        ])->assertCreated()->assertJsonCount(2, 'data.amenities');
+    }
+
 }

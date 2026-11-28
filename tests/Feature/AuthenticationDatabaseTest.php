@@ -121,6 +121,25 @@ class AuthenticationDatabaseTest extends TestCase
         ]);
     }
 
+    public function test_only_active_verified_accounts_are_eligible(): void
+    {
+        $active = User::factory()->create();
+        $pending = User::factory()->unverified()->create();
+        $suspended = User::factory()->create(['status' => UserStatus::SUSPENDED]);
+        $banned = User::factory()->create(['status' => UserStatus::BANNED]);
+        $deleted = User::factory()->create();
+        $deleted->delete();
+
+        $this->assertTrue($active->isActiveAndVerified());
+        $this->assertTrue($pending->isActive());
+        $this->assertFalse($pending->isActiveAndVerified());
+        $this->assertFalse($suspended->isActiveAndVerified());
+        $this->assertFalse($banned->isActiveAndVerified());
+        $this->assertFalse($deleted->isActiveAndVerified());
+
+        $this->assertSame([$active->id], User::activeAndVerified()->pluck('id')->all());
+    }
+
     private function createAuthToken(
         User $user,
         AuthTokenPurpose $purpose
