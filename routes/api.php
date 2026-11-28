@@ -31,3 +31,5 @@ Route::prefix('v1')->group(function () {
         Route::get('/admin/me', [UserController::class, 'show'])->middleware(EnsureRole::class.':admin');
     });
 });
+
+require __DIR__.'/properties.php';
