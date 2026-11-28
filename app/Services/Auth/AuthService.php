@@ -6,6 +6,7 @@ use App\Enums\AuthTokenPurpose;
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
 use App\Models\User;
+use App\Notifications\Auth\EmailVerificationNotification;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -21,7 +22,7 @@ class AuthService
         string $fullName,
         string $email,
         UserRole $role
-    ): ?string {
+    ): bool {
         if (!in_array($role, [
             UserRole::SEEKER,
             UserRole::OWNER,
@@ -35,7 +36,7 @@ class AuthService
             $fullName,
             $email,
             $role
-        ) {
+        ): bool {
             $user = $this->findUserForUpdate($email);
 
             if ($user === null) {
@@ -69,13 +70,35 @@ class AuthService
                     UserRole::OWNER,
                 ], true)
             ) {
-                return null;
+                return false;
             }
 
-            return $this->authTokenService->issue(
+            $code = $this->authTokenService->issue(
                 $user,
                 AuthTokenPurpose::EMAIL_VERIFICATION
             );
+
+            if ($code === null) {
+                return false;
+            }
+
+            $token = $user->authTokens()
+                ->where(
+                    'purpose',
+                    AuthTokenPurpose::EMAIL_VERIFICATION->value
+                )
+                ->firstOrFail();
+
+            $user->notify(
+                new EmailVerificationNotification(
+                    code: $code,
+                    recipientEmail: $user->email,
+                    tokenHash: $token->token_hash,
+                    expiresAt: $token->expires_at->toImmutable()
+                )
+            );
+
+            return true;
         }, attempts: 3);
     }
 

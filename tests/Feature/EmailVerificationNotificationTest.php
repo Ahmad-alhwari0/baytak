@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
+use Illuminate\Mail\Mailer;
+use Illuminate\Mail\Transport\ArrayTransport;
 use Tests\TestCase;
 
 class EmailVerificationNotificationTest extends TestCase
@@ -106,7 +108,7 @@ class EmailVerificationNotificationTest extends TestCase
 
         $encryptedCommand = $payload['data']['command'];
 
-        $serializedCode = 's:6:"'.$this->code.'";';
+        $serializedCode = 's:6:"' . $this->code . '";';
 
         // The serialized OTP must not appear in plaintext.
         $this->assertStringNotContainsString(
@@ -143,9 +145,7 @@ class EmailVerificationNotificationTest extends TestCase
 
         $this->assertDatabaseCount('jobs', 0);
 
-        $messages = Mail::mailer('array')
-            ->getSymfonyTransport()
-            ->messages();
+        $messages = $this->arrayTransport()->messages();
 
         $this->assertCount(1, $messages);
 
@@ -204,9 +204,7 @@ class EmailVerificationNotificationTest extends TestCase
 
         $this->assertCount(
             0,
-            Mail::mailer('array')
-                ->getSymfonyTransport()
-                ->messages()
+            $this->arrayTransport()->messages()
         );
     }
 
@@ -375,5 +373,18 @@ class EmailVerificationNotificationTest extends TestCase
         $this->assertNotNull($job);
 
         $job->fire();
+    }
+    private function arrayTransport(): ArrayTransport
+    {
+        /** @var Mailer $mailer */
+        $mailer = Mail::mailer('array');
+
+        $transport = $mailer->getSymfonyTransport();
+
+        if (!$transport instanceof ArrayTransport) {
+            throw new RuntimeException('Expected array mail transport.');
+        }
+
+        return $transport;
     }
 }

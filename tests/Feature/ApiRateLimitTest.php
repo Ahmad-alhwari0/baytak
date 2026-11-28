@@ -22,13 +22,12 @@ class ApiRateLimitTest extends TestCase
 
         $this->withToken($token);
 
-        for ($i = 1; $i <= 60; $i++) {
-            $response = $this->getJson('/api/v1/user');
-
-            $response->assertOk();
+        for ($i = 1; $i <= 59; $i++) {
+            $this->getJson('/api/v1/user')->assertOk();
         }
 
-        $response
+        $this->getJson('/api/v1/user')
+            ->assertOk()
             ->assertHeader('X-RateLimit-Limit', '60')
             ->assertHeader('X-RateLimit-Remaining', '0');
 

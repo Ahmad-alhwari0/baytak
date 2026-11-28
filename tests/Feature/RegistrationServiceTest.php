@@ -13,6 +13,8 @@ use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\TestCase;
+use App\Notifications\Auth\EmailVerificationNotification;
+use Illuminate\Support\Facades\Notification;
 
 class RegistrationServiceTest extends TestCase
 {
@@ -23,6 +25,7 @@ class RegistrationServiceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Notification::fake();
 
         $this->travelTo(now()->startOfSecond());
 
@@ -37,18 +40,13 @@ class RegistrationServiceTest extends TestCase
     public function test_registration_creates_pending_account_and_otp(
         UserRole $role
     ): void {
-        $code = $this->service->beginRegistration(
+        $result = $this->service->beginRegistration(
             'Test User',
             'test@example.com',
             $role
         );
 
-        $this->assertIsString($code);
-
-        $this->assertMatchesRegularExpression(
-            '/\A[0-9]{6}\z/',
-            $code
-        );
+        $this->assertTrue($result);
 
         $user = User::query()
             ->where('email', 'test@example.com')
@@ -73,13 +71,19 @@ class RegistrationServiceTest extends TestCase
         $this->assertSame(1, $token->request_count);
         $this->assertNull($token->consumed_at);
 
-        $expectedHash = hash_hmac(
-            'sha256',
-            $user->id.':email_verification:'.$code,
-            hex2bin(config('otp.hash_key'))
+        $this->assertMatchesRegularExpression(
+            '/\A[0-9a-f]{64}\z/',
+            $token->token_hash
         );
 
-        $this->assertSame($expectedHash, $token->token_hash);
+        Notification::assertSentTo(
+            $user,
+            EmailVerificationNotification::class,
+            fn(EmailVerificationNotification $notification) =>
+            $notification->shouldSend($user, 'mail')
+        );
+
+        Notification::assertCount(1);
 
         $this->assertDatabaseCount('users', 1);
         $this->assertDatabaseCount('auth_tokens', 1);
@@ -96,13 +100,13 @@ class RegistrationServiceTest extends TestCase
 
     public function test_repeated_registration_preserves_account_and_enforces_otp_limits(): void
     {
-        $firstCode = $this->service->beginRegistration(
-            'Original Name',
-            'test@example.com',
-            UserRole::SEEKER
+        $this->assertTrue(
+            $this->service->beginRegistration(
+                'Original Name',
+                'test@example.com',
+                UserRole::SEEKER
+            )
         );
-
-        $this->assertNotNull($firstCode);
 
         $user = User::query()
             ->where('email', 'test@example.com')
@@ -111,14 +115,17 @@ class RegistrationServiceTest extends TestCase
         $originalAttributes = $user->getRawOriginal();
         $originalHash = $this->tokenFor($user)->token_hash;
 
-        // Repeated registration during cooldown.
-        $this->assertNull(
+        Notification::assertCount(1);
+
+        $this->assertFalse(
             $this->service->beginRegistration(
                 'Modified Name',
                 'test@example.com',
                 UserRole::OWNER
             )
         );
+
+        Notification::assertCount(1);
 
         $this->assertSame(
             1,
@@ -132,15 +139,13 @@ class RegistrationServiceTest extends TestCase
 
         $this->travel(60)->seconds();
 
-        // Registration after cooldown.
-        $secondCode = $this->service->beginRegistration(
-            'Modified Name',
-            'test@example.com',
-            UserRole::OWNER
+        $this->assertTrue(
+            $this->service->beginRegistration(
+                'Modified Name',
+                'test@example.com',
+                UserRole::OWNER
+            )
         );
-
-        $this->assertNotNull($secondCode);
-        $this->assertNotSame($firstCode, $secondCode);
 
         $this->assertSame(
             $originalAttributes,
@@ -155,6 +160,12 @@ class RegistrationServiceTest extends TestCase
         $this->assertNotSame(
             $originalHash,
             $this->tokenFor($user)->token_hash
+        );
+
+        Notification::assertSentToTimes(
+            $user,
+            EmailVerificationNotification::class,
+            2
         );
 
         $this->assertDatabaseCount('users', 1);
@@ -178,7 +189,8 @@ class RegistrationServiceTest extends TestCase
             UserRole::OWNER
         );
 
-        $this->assertNull($code);
+        $this->assertFalse($code);
+        Notification::assertNothingSent();
 
         $this->assertSame(
             $originalAttributes,
@@ -244,7 +256,8 @@ class RegistrationServiceTest extends TestCase
             UserRole::OWNER
         );
 
-        $this->assertNull($code);
+        $this->assertFalse($code);
+        Notification::assertNothingSent();
 
         $this->assertSoftDeleted('users', [
             'id' => $user->id,
