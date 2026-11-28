@@ -2,6 +2,7 @@
 namespace App\Services\Property;
 use App\Enums\UserStatus;
 use App\Models\Amenity;
+use App\Models\Booking;
 use App\Models\IdentityVerification;
 use App\Models\Location;
 use App\Models\Property;
@@ -214,12 +215,14 @@ class PropertyService
     {
         $property=Property::where('owner_id',$owner->id)->lockForUpdate()->findOrFail($id);
         abort_unless(in_array($property->status,['draft','rejected','unpublished'],true),409);
+        abort_if(Booking::where('property_id',$property->id)->where(fn ($q) => $q->blocking()->orWhere(fn ($q) => $q->where('status','pending')->where('expires_at','>',now())))->lockForUpdate()->first(['id']),409,'Resolve active booking requests and stays before editing or archiving.');
         return $property;
     }
     private function assertReady(Property $property): void
     {
         $owner=User::lockForUpdate()->findOrFail($property->owner_id);
         $errors=[];
+        if ($property->check_out_time>$property->check_in_time) $errors['check_out_time']=['Check-out time must not be later than check-in time.'];
         if ($owner->status!==UserStatus::ACTIVE || !$owner->email_verified_at || $owner->role->value!=='owner') $errors['owner']=['Owner account is not eligible.'];
         if (!$owner->phone) $errors['phone']=['Owner must supply a phone number.'];
         if (!IdentityVerification::currentApproved()->where('user_id',$owner->id)->exists()) $errors['identity']=['Approved identity verification is required.'];
