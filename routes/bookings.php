@@ -2,12 +2,13 @@
 use App\Http\Controllers\Api\V1\BookingController;
 use App\Http\Controllers\Api\V1\BookingSettingsController;
 use App\Http\Controllers\Api\V1\DiscountController;
+use App\Http\Middleware\AuditMutation;
 use App\Http\Middleware\EnsureActiveAccount;
 use App\Http\Middleware\EnsureRole;
 use Illuminate\Support\Facades\Route;
 Route::prefix('v1')->group(function () {
     Route::get('properties/{property}/availability',[BookingController::class,'availability'])->whereNumber('property');
-    Route::middleware(['auth:sanctum',EnsureActiveAccount::class])->group(function () {
+    Route::middleware(['auth:sanctum',EnsureActiveAccount::class,AuditMutation::class])->group(function () {
         Route::middleware(EnsureRole::class.':seeker')->group(function () {
             Route::get('bookings',[BookingController::class,'index']);
             Route::post('bookings',[BookingController::class,'store']);

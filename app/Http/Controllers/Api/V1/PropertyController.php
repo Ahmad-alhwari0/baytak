@@ -6,6 +6,7 @@ use App\Models\Amenity;
 use App\Models\Location;
 use App\Models\Property;
 use App\Support\ApiResponse;
+use App\Services\Activity\PropertyViewService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -55,7 +56,9 @@ class PropertyController extends Controller
     }
     public function show(Request $request,int $property)
     {
-        return ApiResponse::success(PropertyResource::make($this->visible()->findOrFail($property))->resolve($request));
+        $model=$this->visible()->findOrFail($property);
+        app(PropertyViewService::class)->record($model->id);
+        return ApiResponse::success(PropertyResource::make($model)->resolve($request));
     }
     public function image(int $property,int $image)
     {

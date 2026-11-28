@@ -1,0 +1,13 @@
+<?php
+namespace App\Services\Activity;
+use App\Models\AppNotification;
+use Illuminate\Support\Str;
+class NotificationService
+{
+    public function send(int $userId,string $type,string $title,string $body,array $data=[],?string $dedup=null): void
+    {
+        $record=['id'=>(string)Str::uuid(),'user_id'=>$userId,'type'=>$type,'title'=>$title,'body'=>$body,'data'=>json_encode($data,JSON_THROW_ON_ERROR),'deduplication_key'=>$dedup,'email_status'=>'not_required','created_at'=>now(),'updated_at'=>now()];
+        if ($dedup===null) AppNotification::query()->insert($record);
+        else AppNotification::query()->upsert([$record],['user_id','deduplication_key'],['deduplication_key']);
+    }
+}

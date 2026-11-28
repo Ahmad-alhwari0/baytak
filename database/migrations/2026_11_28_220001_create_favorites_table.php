@@ -1,0 +1,20 @@
+<?php
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+return new class extends Migration {
+    public function up(): void
+    {
+        Schema::create('favorites', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('property_id')->constrained()->cascadeOnDelete();
+            $table->boolean('price_drop_alert_enabled')->default(false);
+            $table->enum('watched_rental_period',['daily','weekly','monthly','yearly'])->nullable();
+            $table->timestamps();
+            $table->unique(['user_id','property_id']);
+            $table->index(['property_id','price_drop_alert_enabled']);
+        });
+    }
+    public function down(): void { Schema::dropIfExists('favorites'); }
+};

@@ -8,6 +8,7 @@ use App\Models\Payout;
 use App\Models\Property;
 use App\Models\User;
 use App\Support\Money;
+use App\Services\Activity\NotificationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -64,6 +65,7 @@ class BookingService
                 ],'seeker_notes'=>$data['seeker_notes'] ?? null,'expires_at'=>min(now()->addHours((int)$settings['owner_response_hours'])->toImmutable(),$checkIn),
             ])->save();
             if ($discount) $this->discounts->reserve($booking,$discount,$amount);
+            app(NotificationService::class)->send($booking->owner_id,'booking_requested','New booking request','A seeker requested a booking.',['booking_id'=>$booking->id,'status'=>'pending'],'booking:'.$booking->id.':requested');
             return $booking->refresh();
         },3);
     }
@@ -105,7 +107,7 @@ class BookingService
             if ($this->isExpired($booking)) return $this->terminate($booking,'expired');
             $this->assertVisible($property);
             $this->assertFree($property->id,$booking->start_date,$booking->end_date,$booking->id);
-            
+
             $account=User::whereKey($seeker->id)->lockForUpdate()->firstOrFail();
             abort_unless($account->status===UserStatus::ACTIVE && $account->email_verified_at && $account->role->value==='seeker',403);
             $payment=new Payment();
@@ -209,7 +211,15 @@ class BookingService
             $query=Booking::query()->where('property_id',$propertyId);
             if ($key!==null) $query->where($key,$actor->id);
             $booking=$query->lockForUpdate()->findOrFail($id);
-            return $callback($property,$booking);
+            $oldStatus=$booking->status;
+            $oldCancellation=$booking->cancellation_status;
+            $result=$callback($property,$booking);
+            if ($result->status!==$oldStatus || $result->cancellation_status!==$oldCancellation) {
+                foreach ([$result->seeker_id,$result->owner_id] as $recipient) {
+                    app(NotificationService::class)->send($recipient,'booking_updated','Booking update','Your booking status is '.$result->status.'.',['booking_id'=>$result->id,'status'=>$result->status,'cancellation_status'=>$result->cancellation_status]);
+                }
+            }
+            return $result;
         },3);
     }
     private function terminate(Booking $booking,string $status): Booking

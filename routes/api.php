@@ -35,3 +35,5 @@ Route::prefix('v1')->group(function () {
 require __DIR__.'/properties.php';
 
 require __DIR__.'/bookings.php';
+
+require __DIR__.'/community.php';

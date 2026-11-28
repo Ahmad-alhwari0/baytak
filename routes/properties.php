@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AdminPropertyController;
 use App\Http\Controllers\Api\V1\OwnerPropertyController;
 use App\Http\Controllers\Api\V1\PropertyController;
 use App\Http\Controllers\Api\V1\VerificationController;
+use App\Http\Middleware\AuditMutation;
 use App\Http\Middleware\EnsureActiveAccount;
 use App\Http\Middleware\EnsureRole;
 use Illuminate\Support\Facades\Route;
@@ -18,7 +19,7 @@ Route::prefix('v1')->group(function () {
     Route::middleware(['auth:sanctum',EnsureActiveAccount::class,EnsureRole::class.':owner,admin'])
         ->get('private/properties/{property}/images/{image}',[PropertyController::class,'privateImage'])->whereNumber(['property','image']);
 
-    Route::prefix('owner')->middleware(['auth:sanctum',EnsureActiveAccount::class,EnsureRole::class.':owner'])->group(function () {
+    Route::prefix('owner')->middleware(['auth:sanctum',EnsureActiveAccount::class,EnsureRole::class.':owner',AuditMutation::class])->group(function () {
         Route::patch('profile/phone',[OwnerPropertyController::class,'phone']);
         Route::get('identity-verification',[VerificationController::class,'ownerIdentity']);
         Route::post('identity-verification',[VerificationController::class,'submitIdentity']);
@@ -36,7 +37,7 @@ Route::prefix('v1')->group(function () {
         Route::get('properties/{property}/verification',[VerificationController::class,'ownerPropertyVerification'])->whereNumber('property');
     });
 
-    Route::prefix('admin')->middleware(['auth:sanctum',EnsureActiveAccount::class,EnsureRole::class.':admin'])->group(function () {
+    Route::prefix('admin')->middleware(['auth:sanctum',EnsureActiveAccount::class,EnsureRole::class.':admin',AuditMutation::class])->group(function () {
         Route::get('locations',[AdminCatalogController::class,'locations']);
         Route::post('locations',[AdminCatalogController::class,'storeLocation']);
         Route::put('locations/{location}',[AdminCatalogController::class,'updateLocation'])->whereNumber('location');
