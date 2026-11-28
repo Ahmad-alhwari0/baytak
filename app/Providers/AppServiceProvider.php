@@ -18,6 +18,9 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Schedule::command('baytak:process-bookings')->everyMinute()->withoutOverlapping();
+        Schedule::command('baytak:deliver-search-alerts')->everyMinute()->withoutOverlapping();
+        RateLimiter::for('ai-search',fn (Request $request)=>Limit::perMinute(5)->by('user:'.$request->user()->id));
+        RateLimiter::for('chat-send',fn (Request $request)=>Limit::perMinute(15)->by('user:'.$request->user()->id));
 
         RateLimiter::for('api', function (Request $request) {
             $user = $request->user();

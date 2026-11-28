@@ -1,6 +1,8 @@
 <?php
 namespace App\Services\Property;
 use App\Enums\UserStatus;
+use App\Jobs\NotifyPropertyPublished;
+use App\Support\Money;
 use App\Models\Amenity;
 use App\Models\Booking;
 use App\Models\IdentityVerification;
@@ -172,6 +174,16 @@ class PropertyService
             $property->rejection_reason=$approved?null:$verification->rejection_reason;
             $property->published_at=$approved?now():null;
             $property->save();
+            if ($approved) {
+                $drops=[];
+                foreach ($property->prices()->where('is_active',true)->get() as $price) {
+                    $old=$price->last_published_price;
+                    if ($old!==null && Money::fils($price->price)<Money::fils($old)) $drops[$price->rental_period]=['old'=>(string)$old,'new'=>$price->price];
+                    $price->last_published_price=$price->price;
+                    $price->save();
+                }
+                NotifyPropertyPublished::dispatch($property->id,$drops,(string)Str::uuid());
+            }
             return $property->refresh()->load(self::RELATIONS);
         });
     }
