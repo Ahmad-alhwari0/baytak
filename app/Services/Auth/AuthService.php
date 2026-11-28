@@ -18,9 +18,7 @@ use SensitiveParameter;
 
 class AuthService
 {
-    public function __construct(private readonly AuthTokenService $authTokenService)
-    {
-    }
+    public function __construct(private readonly AuthTokenService $authTokenService) {}
 
     public function beginRegistration(string $fullName, string $email, UserRole $role): bool
     {
@@ -73,8 +71,10 @@ class AuthService
         return DB::transaction(function () use ($fullName, $email, $role, $password, $code): bool {
             $user = $this->findUserForUpdate($email);
 
-            if (!$this->isPending($user)
-                || !$this->authTokenService->verifyAndConsume($user, AuthTokenPurpose::EMAIL_VERIFICATION, $code)) {
+            if (
+                !$this->isPending($user)
+                || !$this->authTokenService->verifyAndConsume($user, AuthTokenPurpose::EMAIL_VERIFICATION, $code)
+            ) {
                 // Returning false commits any failed-OTP attempt counter.
                 return false;
             }
@@ -127,8 +127,10 @@ class AuthService
             $user = $this->findUserForUpdate($email);
             $matches = $this->passwordMatches($user, $password);
 
-            if (!$matches || !$this->isVerified($user) || $user->role !== UserRole::ADMIN
-                || !$this->authTokenService->verifyAndConsume($user, AuthTokenPurpose::ADMIN_LOGIN, $code)) {
+            if (
+                !$matches || !$this->isVerified($user) || $user->role !== UserRole::ADMIN
+                || !$this->authTokenService->verifyAndConsume($user, AuthTokenPurpose::ADMIN_LOGIN, $code)
+            ) {
                 return null;
             }
 
@@ -154,8 +156,10 @@ class AuthService
         return DB::transaction(function () use ($email, $password, $code): bool {
             $user = $this->findUserForUpdate($email);
 
-            if (!$this->isVerified($user) || $user->password === null
-                || !$this->authTokenService->verifyAndConsume($user, AuthTokenPurpose::PASSWORD_RESET, $code)) {
+            if (
+                !$this->isVerified($user) || $user->password === null
+                || !$this->authTokenService->verifyAndConsume($user, AuthTokenPurpose::PASSWORD_RESET, $code)
+            ) {
                 return false;
             }
 
@@ -168,6 +172,127 @@ class AuthService
 
             return true;
         }, attempts: 3);
+    }
+
+    public function loginWithGoogle(
+        string $googleId,
+        string $email
+    ): ?array {
+        return DB::transaction(function () use ($googleId, $email): ?array {
+            $user = $this->findUserForUpdate($email);
+
+            if (
+                !$this->isVerified($user)
+                || $user->google_id !== $googleId
+                || !in_array($user->role, [
+                    UserRole::SEEKER,
+                    UserRole::OWNER,
+                ], true)
+            ) {
+                return null;
+            }
+
+            return $this->issueAccessToken($user);
+        }, attempts: 3);
+    }
+
+    public function completeGoogleRegistration(
+        string $googleId,
+        string $fullName,
+        string $email,
+        UserRole $role,
+        #[SensitiveParameter] string $code
+    ): ?array {
+        $this->assertPublicRole($role);
+
+        try {
+            return DB::transaction(function () use (
+                $googleId,
+                $fullName,
+                $email,
+                $role,
+                $code
+            ): ?array {
+                $user = $this->findUserForUpdate($email);
+
+                if (!$this->isPending($user)) {
+                    return null;
+                }
+
+                if (User::withTrashed()
+                    ->where('google_id', $googleId)
+                    ->exists()
+                ) {
+                    return null;
+                }
+
+                if (!$this->authTokenService->verifyAndConsume(
+                    $user,
+                    AuthTokenPurpose::EMAIL_VERIFICATION,
+                    $code
+                )) {
+                    return null;
+                }
+
+                $user->google_id = $googleId;
+                $user->full_name = $fullName;
+                $user->role = $role;
+                $user->password = null;
+                $user->email_verified_at = now();
+
+                $user->save();
+                $user->tokens()->delete();
+
+                return $this->issueAccessToken($user);
+            }, attempts: 3);
+        } catch (UniqueConstraintViolationException) {
+            return null;
+        }
+    }
+
+    /** @return array{user: User, token: NewAccessToken}|null */
+    public function linkGoogleAccount(
+        string $googleId,
+        string $email,
+        #[SensitiveParameter] string $password
+    ): ?array {
+        try {
+            return DB::transaction(function () use (
+                $googleId,
+                $email,
+                $password
+            ): ?array {
+                $user = $this->findUserForUpdate($email);
+
+                $matches = $this->passwordMatches($user, $password);
+
+                if (
+                    !$matches
+                    || !$this->isVerified($user)
+                    || $user->google_id !== null
+                    || !in_array($user->role, [
+                        UserRole::SEEKER,
+                        UserRole::OWNER,
+                    ], true)
+                ) {
+                    return null;
+                }
+
+                if (User::withTrashed()
+                    ->where('google_id', $googleId)
+                    ->exists()
+                ) {
+                    return null;
+                }
+
+                $user->google_id = $googleId;
+                $user->save();
+
+                return $this->issueAccessToken($user);
+            }, attempts: 3);
+        } catch (UniqueConstraintViolationException) {
+            return null;
+        }
     }
 
     private function findUserForUpdate(string $email): ?User
