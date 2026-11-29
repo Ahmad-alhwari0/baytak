@@ -12,6 +12,7 @@ Route::prefix('v1')->group(function () {
     Route::middleware(['auth:sanctum', EnsureActiveAccount::class])->group(function () {
         Route::get('conversations', [ChatController::class, 'index']);
         Route::post('conversations', [ChatController::class, 'store']);
+        Route::get('conversations/{conversation}', [ChatController::class, 'show'])->whereNumber('conversation');
         Route::get('conversations/{conversation}/messages', [ChatController::class, 'messages'])
             ->whereNumber('conversation');
         Route::post('conversations/{conversation}/messages', [ChatController::class, 'send'])

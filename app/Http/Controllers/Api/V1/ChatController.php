@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Events\ConversationUpdated;
 use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\MessageReaction;
@@ -40,6 +41,15 @@ class ChatController extends Controller
         $conversation->load(['participantOne:id,full_name', 'participantTwo:id,full_name']);
 
         return ApiResponse::success($conversation, status: $conversation->wasRecentlyCreated ? 201 : 200);
+    }
+
+    public function show(Request $request, int $conversation)
+    {
+        $chat = Conversation::forUser($request->user()->id)
+            ->with(['participantOne:id,full_name', 'participantTwo:id,full_name'])
+            ->findOrFail($conversation);
+
+        return ApiResponse::success($chat);
     }
 
     public function messages(Request $request, int $conversation)
@@ -105,14 +115,20 @@ class ChatController extends Controller
             'updated_at' => now(),
         ]], ['message_id', 'user_id'], ['emoji', 'updated_at']);
 
+        ConversationUpdated::dispatch($chat);
+
         return ApiResponse::success($delivered->reactions()->get());
     }
 
     public function unreact(Request $request, int $conversation, int $message)
     {
         $chat = Conversation::forUser($request->user()->id)->findOrFail($conversation);
-        $chat->messages()->delivered()->findOrFail($message)
+        $deleted = $chat->messages()->delivered()->findOrFail($message)
             ->reactions()->where('user_id', $request->user()->id)->delete();
+
+        if ($deleted) {
+            ConversationUpdated::dispatch($chat);
+        }
 
         return ApiResponse::success();
     }
@@ -166,6 +182,10 @@ class ChatController extends Controller
             $chat = Conversation::lockForUpdate()->findOrFail($conversation);
             $chat->status = $data['status'];
             $chat->save();
+
+            if ($chat->wasChanged('status')) {
+                ConversationUpdated::dispatch($chat);
+            }
 
             return $chat;
         }, 3);

@@ -22,7 +22,7 @@ class CreateAdmin extends Command
     {
         $name = trim((string) $this->ask('Full name'));
         $email = Str::lower(trim((string) $this->ask('Admin email')));
-        $password = $this->secret('Password (at least 15 characters)');
+        $password = $this->secret('Password (at least 12 characters)');
         $confirmation = $this->secret('Confirm password');
 
         $validator = Validator::make([
@@ -31,7 +31,7 @@ class CreateAdmin extends Command
         ], [
             'full_name' => ['required', 'string', 'max:150'],
             'email' => ['bail', 'required', 'string', 'max:254', 'email:rfc', 'unique:users,email'],
-            'password' => PasswordRules::newPassword(),
+            'password' => [...PasswordRules::newPassword(), 'confirmed'],
         ]);
 
         if ($validator->fails()) {

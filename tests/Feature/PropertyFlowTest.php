@@ -10,11 +10,21 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 class PropertyFlowTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_unused_rental_fields_are_removed_from_schema(): void
+    {
+        foreach (['house_rules', 'included_services', 'max_guests', 'arrival_instructions'] as $column) {
+            $this->assertFalse(Schema::hasColumn('properties', $column));
+        }
+        $this->assertFalse(Schema::hasColumn('bookings', 'guests_count'));
+    }
+
     public function test_verified_owner_submits_and_admin_publishes_property(): void
     {
         Storage::fake('local');
@@ -50,7 +60,12 @@ class PropertyFlowTest extends TestCase
         $this->getJson('/api/v1/properties/'.$property)->assertNotFound();
         Sanctum::actingAs($admin);
         $this->postJson('/api/v1/admin/properties/'.$property.'/review',['decision'=>'approved'])->assertOk()->assertJsonPath('data.status','published');
-        $this->getJson('/api/v1/properties/'.$property)->assertOk()->assertJsonMissingPath('data.address_details')->assertJsonMissingPath('data.latitude')->assertJsonMissingPath('data.owner_id');
+        $this->getJson('/api/v1/properties/'.$property)->assertOk()->assertJsonMissingPath('data.address_details')->assertJsonMissingPath('data.arrival_instructions')->assertJsonPath('data.latitude','31.9500000')->assertJsonPath('data.longitude','35.9100000')->assertJsonMissingPath('data.owner_id')->assertJsonMissingPath('data.house_rules')->assertJsonMissingPath('data.included_services')->assertJsonMissingPath('data.max_guests');
+        $this->getJson('/api/v1/properties?latitude=31.95&longitude=35.91&radius_km=1')->assertOk()->assertJsonPath('data.pagination.total',1)->assertJsonPath('data.items.0.latitude','31.9500000');
+        $this->getJson('/api/v1/properties?latitude=32.5&longitude=35.91&radius_km=1')->assertOk()->assertJsonPath('data.pagination.total',0);
+        $this->getJson('/api/v1/properties?latitude=31.95')->assertUnprocessable()->assertJsonValidationErrors(['longitude','radius_km']);
+        $this->postJson('/api/v1/properties/match',['filters'=>['latitude'=>31.95,'longitude'=>35.91,'radius_km'=>1]])->assertOk()->assertJsonPath('data.pagination.total',1);
+        $this->postJson('/api/v1/properties/match',['filters'=>['latitude'=>32.5,'longitude'=>35.91,'radius_km'=>1]])->assertOk()->assertJsonPath('data.pagination.total',0);
         $this->getJson('/api/v1/properties?location_id='.$location->id.'&rental_period=daily&max_price=60')->assertOk()->assertJsonPath('data.pagination.total',1);
         $this->get('/api/v1/properties/'.$property.'/images/'.$photo->id)->assertOk();
         $this->postJson('/api/v1/admin/identity-verifications/'.$identity.'/revoke',['reason'=>'Test revocation'])->assertOk();

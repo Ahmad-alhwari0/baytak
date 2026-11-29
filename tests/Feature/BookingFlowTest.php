@@ -36,7 +36,7 @@ class BookingFlowTest extends TestCase
         Sanctum::actingAs($seeker);
         $first=$this->postJson('/api/v1/bookings',$this->payload($property)+['coupon_code'=>'SAVE10','total_amount'=>'0.001'])
             ->assertCreated()->assertJsonPath('data.total_amount','90.000')->assertJsonPath('data.commission_amount','4.500')
-            ->assertJsonPath('data.owner_amount','85.500')->assertJsonMissingPath('data.address_details')->json('data.id');
+            ->assertJsonPath('data.owner_amount','85.500')->assertJsonMissingPath('data.address_details')->assertJsonMissingPath('data.guests_count')->assertJsonMissingPath('data.house_rules')->json('data.id');
         Sanctum::actingAs($other);
         $second=$this->postJson('/api/v1/bookings',$this->payload($property))->assertCreated()->json('data.id');
         $this->getJson('/api/v1/bookings/'.$first)->assertNotFound();
@@ -176,6 +176,29 @@ class BookingFlowTest extends TestCase
         $this->postJson('/api/v1/bookings', $this->payload($property))->assertCreated();
     }
 
+    public function test_calendar_returns_only_unavailable_date_ranges(): void
+    {
+        [$property, $owner, $seeker] = $this->fixture();
+        Sanctum::actingAs($seeker);
+        $id = $this->postJson('/api/v1/bookings', $this->payload($property))->assertCreated()->json('data.id');
+        $url = '/api/v1/properties/'.$property->id.'/calendar?start_date=2026-12-01&end_date=2026-12-10';
+        $this->getJson($url)->assertOk()->assertJsonPath('data', []);
+        Sanctum::actingAs($owner);
+        $this->postJson('/api/v1/owner/bookings/'.$id.'/decision', ['decision'=>'approved'])->assertOk();
+        $this->postJson('/api/v1/owner/properties/'.$property->id.'/availability-blocks', [
+            'start_date'=>'2026-12-05', 'end_date'=>'2026-12-07', 'reason'=>'maintenance',
+        ])->assertCreated();
+        $this->getJson($url)->assertOk()->assertJsonPath('data', [
+            ['start_date'=>'2026-12-01', 'end_date'=>'2026-12-03'],
+            ['start_date'=>'2026-12-05', 'end_date'=>'2026-12-07'],
+        ]);
+        $this->travel(31)->minutes();
+        $this->getJson($url)->assertOk()->assertJsonPath('data', [
+            ['start_date'=>'2026-12-05', 'end_date'=>'2026-12-07'],
+        ]);
+        $this->getJson('/api/v1/properties/'.$property->id.'/calendar?start_date=2026-12-10&end_date=2026-12-01')->assertUnprocessable();
+    }
+
     private function confirmed(Property $property,User $owner,User $seeker): int
     {
         Sanctum::actingAs($seeker);
@@ -186,7 +209,7 @@ class BookingFlowTest extends TestCase
         $this->postJson('/api/v1/bookings/'.$id.'/pay',['payment_method'=>'card'])->assertOk();
         return $id;
     }
-    private function payload(Property $property): array { return ['property_id'=>$property->id,'rental_period'=>'daily','duration'=>2,'start_date'=>'2026-12-01','guests_count'=>2]; }
+    private function payload(Property $property): array { return ['property_id'=>$property->id,'rental_period'=>'daily','duration'=>2,'start_date'=>'2026-12-01']; }
     private function fixture(): array
     {
         $owner=User::factory()->create(['role'=>UserRole::OWNER,'phone'=>'+962790000001']);
@@ -195,7 +218,7 @@ class BookingFlowTest extends TestCase
         $location=Location::create(['name_ar'=>'Amman','name_en'=>'Amman','slug'=>'amman','type'=>'governorate']);
         (new IdentityVerification())->forceFill(['user_id'=>$owner->id,'id_front_path'=>'test/front.jpg','id_back_path'=>'test/back.jpg','status'=>'approved'])->save();
         $property=new Property();
-        $property->forceFill(['owner_id'=>$owner->id,'location_id'=>$location->id,'title'=>'Test apartment','property_type'=>'apartment','status'=>'published','max_guests'=>4,'address_details'=>'Private test address'])->save();
+        $property->forceFill(['owner_id'=>$owner->id,'location_id'=>$location->id,'title'=>'Test apartment','property_type'=>'apartment','status'=>'published','address_details'=>'Private test address'])->save();
         $property->prices()->create(['rental_period'=>'daily','price'=>'50.000','min_duration'=>1,'is_active'=>true]);
         (new PropertyVerification())->forceFill(['property_id'=>$property->id,'submitted_by'=>$owner->id,'document_type'=>'title_deed','document_path'=>'test/deed.jpg','document_hash'=>str_repeat('a',64),'status'=>'approved'])->save();
         return [$property->refresh(),$owner,$seeker,$admin];

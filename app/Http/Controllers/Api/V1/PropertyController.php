@@ -37,6 +37,9 @@ class PropertyController extends Controller
             'min_price'=>['sometimes','numeric','min:0'],
             'max_price'=>['sometimes','numeric','min:0',...($request->filled('min_price')?['gte:min_price']:[])],
             'bedrooms'=>['sometimes','integer','min:0','max:100'],
+            'latitude'=>['required_with:longitude,radius_km','numeric','between:29,34'],
+            'longitude'=>['required_with:latitude,radius_km','numeric','between:34,40'],
+            'radius_km'=>['required_with:latitude,longitude','numeric','between:1,100'],
             'amenity_ids'=>['sometimes','array','max:20'],'amenity_ids.*'=>['integer','distinct','exists:amenities,id'],
             'per_page'=>['sometimes','integer','between:1,50'],'page'=>['sometimes','integer','min:1'],
         ]);
@@ -48,6 +51,9 @@ class PropertyController extends Controller
         if (isset($data['location_id'])) $query->whereHas('location',fn ($q) => $q->where(fn ($l) => $l->where('id',$data['location_id'])->orWhere('parent_id',$data['location_id'])));
         foreach (['property_type','furnishing_status'] as $field) if (isset($data[$field])) $query->where($field,$data[$field]);
         if (isset($data['bedrooms'])) $query->where('bedrooms','>=',$data['bedrooms']);
+        if (isset($data['latitude'], $data['longitude'], $data['radius_km'])) {
+            $query->nearCoordinates($data['latitude'], $data['longitude'], $data['radius_km']);
+        }
         if (isset($data['rental_period'])) $query->whereHas('prices',function ($q) use ($data) {
             $q->where('is_active',true)->where('rental_period',$data['rental_period']);
             if (isset($data['min_price'])) $q->where('price','>=',$data['min_price']);

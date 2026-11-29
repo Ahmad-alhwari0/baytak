@@ -91,6 +91,14 @@ Google routes are under `/auth/google`, **not** `/api/v1`. Navigate the browser 
 
 Google identity is read from the server session, not supplied by the client. A successful completion issues a Sanctum token; matching email alone does not link accounts. Google sign-in is not available to admins. The browser identity session expires after 10 minutes.
 
+### Real-time chat
+
+Install the frontend dependencies with `npm install`. Set `BROADCAST_CONNECTION=reverb` and generate `REVERB_APP_ID`, `REVERB_APP_KEY` and `REVERB_APP_SECRET` locally (never commit the secret). Use the Reverb settings in `.env.example`. Start `php artisan reverb:start --host=127.0.0.1 --port=8080` in a separate terminal and run Vite when integrating the frontend.
+
+The chat REST endpoints are unchanged. After a conversation is created, a message passes moderation, a reaction changes, or a conversation opens/closes, `ConversationUpdated` broadcasts to the two participants' private inbox channels after the database commit. The event contains only the conversation ID, not message text. The frontend uses the existing authorized API to refresh the affected conversation and inbox on an event or reconnection, rather than polling continuously. A failed broadcast does not undo the saved message. Blocked and failed messages do not emit an event.
+
+The browser helper `connectChat(accessToken, userId, onUpdate)` in `resources/js/echo.js` authorizes its private inbox via `/api/v1/broadcasting/auth` using the Sanctum token. The callback receives the conversation ID (or `null` after subscription/reconnection). Disconnect the returned Echo instance at logout. This helper is ready for the Makan interface integration; it does not create the chat UI.
+
 ## Tests
 
 Use the separate MariaDB test database `baytak_test_db` and the database account `baytak_test@127.0.0.1`, with privileges restricted to that database. Configure `.env.testing` with its credentials and a testing application key. `phpunit.xml` forces the test database, driver and username. Tests use an array mailer, synchronous queue and array session/cache.
@@ -104,4 +112,16 @@ The feature tests cover authentication, authorization, Google registration and l
 
 ## Current scope
 
-The backend is implemented for local development and frontend integration. Phone number storage is implemented; SMS verification and OCR are not. Identity and ownership documents are reviewed manually by the admin. Chat uses HTTP requests/polling rather than WebSockets. The full frontend and final end-to-end demo are separate next steps.
+The backend is implemented for local development and frontend integration. Phone number storage is implemented; SMS verification and OCR are not. Identity and ownership documents are reviewed manually by the admin. Chat uses the REST API for commands and data, with Reverb and Echo for real-time update events. The full frontend and final end-to-end demo are separate next steps.
+
+### Account experience
+
+Choose a seeker or owner account before registration (`/register?role=seeker` or `role=owner`). The email OTP appears in a Bootstrap modal. Passwords created through registration, reset, and profile settings require at least 12 characters, with the existing 72-byte bcrypt limit. A confirmation field is not required in browser forms. The trusted admin CLI still confirms the password because its input is hidden.
+
+Google's verified identity determines whether to sign in, register, or link an existing account. Existing unlinked accounts must confirm their current password once; new Google accounts retain email OTP verification. The verified user's role determines the destination (seeker: `/bookings`, owner: `/owner`, admin: `/admin`) and profile destination (`/seeker/profile`, `/owner/profile`, `/admin/profile`). The shared Blade layouts reuse Bootstrap Icons and the single language switch. The profile API only accesses the current authenticated user: `GET/PATCH /api/v1/user/profile`, `GET/POST/DELETE /api/v1/user/profile/avatar`, and `PATCH /api/v1/user/profile/password`. Profile photos are stored privately; the email address is read-only. Phone numbers are not OTP-verified yet. Changing a password revokes the existing tokens. Navigation badges count unread notifications and unread conversations on page load and refresh after read operations.
+
+### Maps and navigation
+
+Install dependencies with `npm.cmd install` on Windows. MapLibre GL JS is pinned to 6.20.0 (includes the fix for GHSA-jrc7-96c5-q579). The v6 module uses an explicit Vite worker URL and built-in RTL text rendering; a WebGL2-capable browser is required. Use `npm.cmd run build`. MapLibre loads the OpenFreeMap Liberty style on demand. Owner map clicks and explicit place searches use Photon reverse/forward geocoding through the rate-limited Laravel places endpoint, as in Makan; the lookup sends the selected coordinates or place query to Photon and matches returned names against the existing active Baytak location catalog. No locations are automatically created. The governorate and district fields are below the map. Registered districts use the existing location ID; uncataloged districts are preserved in the written address. Check the suggested address before saving; manual fields remain usable if the service is unavailable. Catalog coordinates must be recorded by the administrator. Published listings display the exact map pin selected by the owner. The written address remains restricted to confirmed bookings and authorized staff. Discover and saved-search matching both use the property pin for distance filters. Owner coordinates are hidden form data. The unused property capacity, house-rules, included-services and arrival-instructions fields and booking guest count have been removed from the schema and API. New properties use the existing default check-in and check-out times. The booking calendar derives the rental duration from selected dates and uses the public calendar endpoint (date ranges only) to show unavailable nights. The server rechecks availability and prices when a booking is submitted. Apply the removal migration with `php artisan migrate`. Run `node --test tests/Frontend/*.test.js` for pure map/geocoding checks.
+
+Seeker login opens My bookings. The old `/seeker` URL redirects to `/bookings`. The navbar has AI search, favorites and saved-search shortcuts; reviews are in the account menu. The owner/admin workspaces share Makan's collapsible sidebar pattern.

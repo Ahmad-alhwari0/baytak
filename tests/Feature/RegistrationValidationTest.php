@@ -126,8 +126,7 @@ class RegistrationValidationTest extends TestCase
 
             'short password' => [
                 [
-                    'password' => 'short',
-                    'password_confirmation' => 'short',
+                    'password' => str_repeat('a', 11),
                 ],
                 'password',
             ],
@@ -156,16 +155,10 @@ class RegistrationValidationTest extends TestCase
                 'password',
             ],
 
-            'password confirmation mismatch' => [
-                [
-                    'password_confirmation' => 'Different-password',
-                ],
-                'password',
-            ],
         ];
     }
 
-    public function test_password_confirmation_is_required(): void
+    public function test_password_confirmation_is_not_required(): void
     {
         $payload = $this->validPayload();
 
@@ -174,14 +167,12 @@ class RegistrationValidationTest extends TestCase
         $this->postJson(
             '/api/v1/__tests/register-validation',
             $payload
-        )
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['password']);
+        )->assertOk();
     }
 
     public function test_password_length_boundaries_are_accepted(): void
     {
-        foreach ([15, 72] as $length) {
+        foreach ([12, 72] as $length) {
             $password = str_repeat('a', $length);
 
             $this->postJson(

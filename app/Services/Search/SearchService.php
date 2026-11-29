@@ -24,7 +24,6 @@ class SearchService
             'min_price' => ['sometimes', 'numeric', 'min:0', 'max:999999999', 'decimal:0,3'],
             'max_price' => ['sometimes', 'numeric', 'min:0', 'max:999999999', 'decimal:0,3', ...(isset($input['min_price']) ? ['gte:min_price'] : [])],
             'bedrooms' => ['sometimes', 'integer', 'between:0,100'],
-            'max_guests' => ['sometimes', 'integer', 'between:1,1000'],
             'amenity_ids' => ['sometimes', 'array', 'max:20'],
             'amenity_ids.*' => ['integer', 'distinct', Rule::exists('amenities', 'id')->where('is_active', true)],
             'latitude' => ['required_with:longitude,radius_km', 'numeric', 'between:29,34'],
@@ -35,7 +34,7 @@ class SearchService
         $filters = Validator::make($input, $rules)->validate();
 
         // Normalize values so equivalent searches have the same hash.
-        foreach (['location_id', 'bedrooms', 'max_guests'] as $key) {
+        foreach (['location_id', 'bedrooms'] as $key) {
             if (isset($filters[$key])) {
                 $filters[$key] = (int) $filters[$key];
             }
@@ -112,10 +111,6 @@ class SearchService
             $query->where('properties.property_type', $filters['property_type']);
             $count++;
         }
-        if (isset($filters['max_guests'])) {
-            $query->where('properties.max_guests', '>=', $filters['max_guests']);
-            $count++;
-        }
         if (isset($filters['rental_period'])) {
             $query->whereHas('prices', function ($prices) use ($filters) {
                 $prices->where('is_active', true)->where('rental_period', $filters['rental_period']);
@@ -129,17 +124,7 @@ class SearchService
             $count++;
         }
         if (isset($filters['latitude'], $filters['longitude'], $filters['radius_km'])) {
-            // Distance in km between the search point and the public area coordinates.
-            $distance = '6371 * ACOS(LEAST(1,GREATEST(-1,COS(RADIANS(?))*COS(RADIANS(latitude))*COS(RADIANS(longitude)-RADIANS(?))+SIN(RADIANS(?))*SIN(RADIANS(latitude)))))';
-            $query->whereHas('location', fn ($location) => $location
-                ->whereNotNull('latitude')
-                ->whereNotNull('longitude')
-                ->whereRaw($distance.' <= ?', [
-                    $filters['latitude'],
-                    $filters['longitude'],
-                    $filters['latitude'],
-                    $filters['radius_km'],
-                ]));
+            $query->nearCoordinates($filters['latitude'], $filters['longitude'], $filters['radius_km']);
             $count++;
         }
 

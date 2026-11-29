@@ -1,0 +1,6 @@
+<div data-location-search class="mb-3" data-loading="{{ __('Updating property address...') }}" data-filled="{{ __('Governorate and area updated. Verify the address.') }}" data-partial="{{ __('Address lookup unavailable. Select the governorate and enter the area and address.') }}" data-searching="{{ __('Searching places...') }}" data-minimum="{{ __('Please enter at least 3 characters.') }}" data-choose="{{ __('Choose a matching place') }}" data-empty="{{ __('No matching places found in Jordan.') }}" data-selected="{{ __('Location selected.') }}" data-search-error="{{ __('Place search unavailable. Choose the location on the map.') }}">
+    <label for="{{ $placeId }}" class="form-label">{{ __('Search for a place in Jordan') }}</label>
+    <div class="input-group"><input id="{{ $placeId }}" data-place-query class="form-control" maxlength="200" autocomplete="off" placeholder="{{ __('City, area or street') }}"><button data-place-find type="button" class="btn btn-outline-primary"><i class="bi bi-search" aria-hidden="true"></i> {{ __('Find place') }}</button></div>
+    <p class="small text-muted mb-1" data-place-status role="status" aria-live="polite"></p>
+    <div class="list-group" data-place-results></div>
+</div>

@@ -174,6 +174,22 @@ class AuthService
         }, attempts: 3);
     }
 
+    public function googleAccountAction(string $googleId, string $email): string
+    {
+        $user = User::withTrashed()->where('email', $email)->first();
+        if ($this->isVerifiedMarketplaceUser($user) && $user->google_id === $googleId) {
+            return 'login';
+        }
+        if ($this->googleIdExists($googleId)) {
+            return 'unavailable';
+        }
+        if ($user === null || $this->isPending($user)) {
+            return 'register';
+        }
+        return $this->isVerifiedMarketplaceUser($user) && $user->google_id === null && $user->password !== null
+            ? 'link' : 'unavailable';
+    }
+
     /** @return array{user: User, token: NewAccessToken}|null */
     public function loginWithGoogle(string $googleId, string $email): ?array
     {

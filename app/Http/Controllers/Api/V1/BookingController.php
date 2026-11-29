@@ -20,9 +20,15 @@ class BookingController extends Controller
         Property::visible()->findOrFail($property);
         return ApiResponse::success(['available'=>$this->service->free($property,$data['start_date'],$data['end_date'])]);
     }
+    public function calendar(Request $request, int $property)
+    {
+        $data = $request->validate($this->dates());
+        Property::visible()->findOrFail($property);
+        return ApiResponse::success($this->service->unavailableDates($property, $data['start_date'], $data['end_date']));
+    }
     public function store(Request $request)
     {
-        $data=$request->validate(['property_id'=>['required','integer','min:1'],'rental_period'=>['required',Rule::in(Property::PERIODS)],'duration'=>['required','integer','between:1,3650'],'start_date'=>['required','date_format:Y-m-d','after_or_equal:'.now('Asia/Amman')->toDateString(),'before_or_equal:'.now('Asia/Amman')->addYears(5)->toDateString()],'guests_count'=>['required','integer','between:1,1000'],'coupon_code'=>['nullable','string','max:40','regex:/^[A-Za-z0-9_-]+$/D'],'seeker_notes'=>['nullable','string','max:1000']]);
+        $data=$request->validate(['property_id'=>['required','integer','min:1'],'rental_period'=>['required',Rule::in(Property::PERIODS)],'duration'=>['required','integer','between:1,3650'],'start_date'=>['required','date_format:Y-m-d','after_or_equal:'.now('Asia/Amman')->toDateString(),'before_or_equal:'.now('Asia/Amman')->addYears(5)->toDateString()],'coupon_code'=>['nullable','string','max:40','regex:/^[A-Za-z0-9_-]+$/D'],'seeker_notes'=>['nullable','string','max:1000']]);
         return $this->result($request,$this->service->request($request->user(),$data['property_id'],$data),201);
     }
     public function index(Request $request)

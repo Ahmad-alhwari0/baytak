@@ -174,7 +174,7 @@ class SmartFeaturesTest extends TestCase
             'property_type' => 'apartment',
             'rental_period' => 'daily',
             'max_price' => 60,
-            'max_guests' => 2,
+            'location_id' => $property->location_id,
             'bedrooms' => 2,
         ];
 
@@ -232,7 +232,7 @@ class SmartFeaturesTest extends TestCase
         $location=Location::create(['name_ar'=>'Amman','name_en'=>'Amman','slug'=>'amman','type'=>'governorate']);
         (new IdentityVerification())->forceFill(['user_id'=>$owner->id,'id_front_path'=>'test/front.jpg','id_back_path'=>'test/back.jpg','status'=>'approved'])->save();
         $property=new Property();
-        $property->forceFill(['owner_id'=>$owner->id,'location_id'=>$location->id,'title'=>'Test apartment','property_type'=>'apartment','status'=>'published','max_guests'=>4,'address_details'=>'Private test address'])->save();
+        $property->forceFill(['owner_id'=>$owner->id,'location_id'=>$location->id,'title'=>'Test apartment','property_type'=>'apartment','status'=>'published','address_details'=>'Private test address'])->save();
         $property->prices()->create(['rental_period'=>'daily','price'=>'50.000','min_duration'=>1,'is_active'=>true]);
         (new PropertyVerification())->forceFill(['property_id'=>$property->id,'submitted_by'=>$owner->id,'document_type'=>'title_deed','document_path'=>'test/deed.jpg','document_hash'=>str_repeat('a',64),'status'=>'approved'])->save();
         return [$property->refresh(),$owner,$seeker,$admin];

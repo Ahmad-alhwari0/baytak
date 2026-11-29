@@ -1,0 +1,143 @@
+/* Authentication layout adapted from Makan (main.css and theme.css). */
+:root {
+    --bt-primary: #29483d;
+    --bt-primary-hover: #1b382f;
+    --bt-primary-soft: #e9f0e8;
+    --bt-accent: #a04e33;
+    --bt-accent-hover: #803b26;
+    --bt-bg: #f7f7f1;
+    --bt-surface: #fffdf8;
+    --bt-line: #dce3d9;
+    --bs-body-bg: var(--bt-bg);
+    --bs-body-color: #3d3731;
+    --bs-body-font-family: system-ui, sans-serif;
+    --bs-link-color: var(--bt-primary);
+    --bs-link-color-rgb: 41,72,61;
+    --bs-heading-color: var(--bt-primary);
+}
+/* ---------- Brand ---------- */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-weight: 700;
+  font-size: 1.25rem;
+  color: var(--bt-primary);
+  text-decoration: none;
+}
+.brand:hover {
+  color: var(--bt-primary);
+}
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--bt-primary);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.auth-wrap {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1fr;
+}
+.auth-side {
+  display: none;
+  position: relative;
+  overflow: hidden;
+  background: var(--bt-primary);
+  color: #fff;
+  padding: 3rem;
+}
+.auth-side::before {
+  content: "";
+  position: absolute;
+  width: 520px;
+  height: 520px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.05);
+  bottom: -220px;
+  inset-inline-end: -160px;
+}
+.auth-side > * {
+  position: relative;
+}
+.auth-side h2 {
+  color: #fff;
+  font-size: 2rem;
+}
+.auth-side p {
+  color: rgba(255, 255, 255, 0.8);
+}
+.auth-side .brand {
+  color: #fff;
+}
+.auth-side .brand-mark {
+  background: #fff;
+  color: var(--bt-primary);
+}
+.auth-main {
+  display: flex;
+  flex-direction: column;
+  padding: 1.25rem 1.25rem 2.5rem;
+}
+.auth-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 2rem;
+}
+.auth-form {
+  width: 100%;
+  max-width: 440px;
+  margin: auto;
+}
+.auth-form h1 {
+  font-size: 1.75rem;
+}
+@media (min-width: 992px) {
+  .auth-wrap {
+    grid-template-columns: 1fr 1fr;
+  }
+  .auth-side {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .auth-main {
+    padding: 2rem 3rem;
+  }
+  .auth-top .brand {
+    visibility: hidden;
+  }
+}
+.otp-input {
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: 0.6em;
+  text-align: center;
+  padding-inline-start: 0.6em; /* balances the letter spacing */
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-accent { --bs-btn-color:#fff; --bs-btn-bg:var(--bt-accent); --bs-btn-border-color:var(--bt-accent); --bs-btn-hover-color:#fff; --bs-btn-hover-bg:var(--bt-accent-hover); --bs-btn-hover-border-color:var(--bt-accent-hover); --bs-btn-active-color:#fff; --bs-btn-active-bg:var(--bt-accent-hover); --bs-btn-active-border-color:var(--bt-accent-hover); --bs-btn-disabled-color:#fff; --bs-btn-disabled-bg:var(--bt-accent); --bs-btn-disabled-border-color:var(--bt-accent); }
+.form-control,.form-select { border-color:var(--bt-line); background:var(--bt-surface); padding:.75rem; border-radius:.7rem; }
+.form-control:focus,.form-select:focus { border-color:var(--bt-primary); box-shadow:0 0 0 .2rem #29483d20; }
+.btn { border-radius:.7rem; font-weight:600; }
+.auth-top a { text-decoration:none; }
+.auth-form [hidden] { display:none!important; }
+[dir=rtl] input[type=email], [dir=rtl] .otp-input { direction:ltr; }
+.auth-form dd { overflow-wrap:anywhere; }
+
+.password-wrap {position:relative;}
+.password-wrap input {padding-inline-end:3rem;}
+.password-eye {position:absolute;inset-inline-end:.3rem;top:50%;transform:translateY(-50%);background:transparent;border:0;color:var(--bt-primary);padding:.5rem;font-size:1.2rem;}
+.password-eye:focus-visible {outline:2px solid var(--bt-primary);border-radius:.4rem;}
+.baytak-language {white-space:nowrap;color:var(--bt-primary);border-color:var(--bt-primary);}
+.auth-form .modal {text-align:start;}
+.auth-form .modal-content {color:var(--bt-primary);background:var(--bt-surface);border-radius:1.25rem;}

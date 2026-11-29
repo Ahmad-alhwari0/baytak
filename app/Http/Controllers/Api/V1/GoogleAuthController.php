@@ -28,6 +28,9 @@ class GoogleAuthController extends Controller
     public function redirect(Request $request): RedirectResponse
     {
         $request->session()->forget('google.identity');
+        $request->session()->put('google.web', $request->boolean('ui'));
+        $role = $request->query('role');
+        $request->session()->put('google.requested_role', in_array($role, ['seeker', 'owner'], true) ? $role : null);
 
         return Socialite::driver('google')->redirect();
     }
@@ -57,10 +60,13 @@ class GoogleAuthController extends Controller
 
         $request->session()->put('google.identity', [
             ...$identity,
+            'requested_role' => $request->session()->pull('google.requested_role'),
             'expires_at' => now()->addMinutes(10)->timestamp,
         ]);
 
-        return redirect()->route('google.session')
+        return redirect()->route(
+            $request->session()->pull('google.web', false) ? 'ui.google' : 'google.session'
+        )
             ->withHeaders([
                 'Cache-Control' => 'no-store',
                 'Referrer-Policy' => 'no-referrer',
@@ -74,6 +80,8 @@ class GoogleAuthController extends Controller
         return ApiResponse::success(
             data: [
                 'google_identity_verified' => true,
+                'action' => $this->authService->googleAccountAction($identity['google_id'], $identity['email']),
+                'requested_role' => $identity['requested_role'] ?? null,
                 'full_name' => $identity['full_name'],
                 'email' => $identity['email'],
             ]
@@ -99,6 +107,9 @@ class GoogleAuthController extends Controller
         ]);
 
         $role = UserRole::from($data['role']);
+        if ($this->authService->googleAccountAction($identity['google_id'], $identity['email']) !== 'register') {
+            return ApiResponse::error('Google authentication could not be completed.', 422);
+        }
 
         $this->authService->beginRegistration(
             $identity['full_name'],

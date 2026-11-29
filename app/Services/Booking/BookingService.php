@@ -41,9 +41,6 @@ class BookingService
             if ($duration < $price->min_duration || ($price->max_duration !== null && $duration > $price->max_duration)) {
                 $this->invalid('duration', 'Duration is not allowed for this price.');
             }
-            if ($property->max_guests !== null && $data['guests_count'] > $property->max_guests) {
-                $this->invalid('guests_count', 'Guest count exceeds property capacity.');
-            }
 
             // Calculate rental dates in Jordan, then store the check-in/out times in UTC.
             $start = CarbonImmutable::createFromFormat('!Y-m-d', $data['start_date'], 'Asia/Amman');
@@ -98,7 +95,6 @@ class BookingService
                 'end_date' => $endDate,
                 'check_in_at' => $checkIn,
                 'check_out_at' => $checkOut,
-                'guests_count' => $data['guests_count'],
                 'unit_price' => $price->price,
                 'subtotal' => Money::jod($subtotal),
                 'owner_discount_amount' => Money::jod($ownerDiscount),
@@ -111,9 +107,7 @@ class BookingService
                 // Keep the original terms even if the listing or settings change later.
                 'terms_snapshot' => [
                     'property_title' => $property->title,
-                    'house_rules' => $property->house_rules,
                     'address_details' => $property->address_details,
-                    'arrival_instructions' => $property->arrival_instructions,
                     'latitude' => $property->latitude,
                     'longitude' => $property->longitude,
                     'payment_window_minutes' => $settings['payment_window_minutes'],
@@ -384,6 +378,16 @@ class BookingService
 
             return $booking;
         });
+    }
+
+    public function unavailableDates(int $propertyId, string $start, string $end): array
+    {
+        return $this->blockingBookings($propertyId, $start, $end, null)->get(['start_date', 'end_date'])
+            ->toBase()->concat($this->blockedDates($propertyId, $start, $end)->get(['start_date', 'end_date']))
+            ->map(fn ($range) => [
+                'start_date' => max($start, $range->start_date),
+                'end_date' => min($end, $range->end_date),
+            ])->values()->all();
     }
 
     public function free(int $propertyId, string $start, string $end, ?int $ignore = null): bool

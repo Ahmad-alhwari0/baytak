@@ -8,7 +8,7 @@ class PasswordRules
 {
     public static function newPassword(): array
     {
-        return ['bail', 'required', 'string', 'min:15', self::bcryptInput(), 'confirmed'];
+        return ['bail', 'required', 'string', 'min:12', self::bcryptInput()];
     }
 
     public static function existingPassword(): array

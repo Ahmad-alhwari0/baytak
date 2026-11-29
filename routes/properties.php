@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AdminCatalogController;
 use App\Http\Controllers\Api\V1\AdminPropertyController;
 use App\Http\Controllers\Api\V1\OwnerPropertyController;
 use App\Http\Controllers\Api\V1\PropertyController;
+use App\Http\Controllers\Api\V1\PlaceController;
 use App\Http\Controllers\Api\V1\VerificationController;
 use App\Http\Middleware\AuditMutation;
 use App\Http\Middleware\EnsureActiveAccount;
@@ -11,6 +12,7 @@ use App\Http\Middleware\EnsureRole;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
+    Route::get('places', PlaceController::class)->middleware('throttle:30,1');
     Route::get('locations', [PropertyController::class, 'locations']);
     Route::get('amenities', [PropertyController::class, 'amenities']);
     Route::get('properties', [PropertyController::class, 'index']);

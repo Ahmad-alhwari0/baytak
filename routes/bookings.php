@@ -9,6 +9,7 @@ use App\Http\Middleware\EnsureRole;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
+    Route::get('properties/{property}/calendar', [BookingController::class, 'calendar'])->whereNumber('property');
     Route::get('properties/{property}/availability', [BookingController::class, 'availability'])
         ->whereNumber('property');
     Route::middleware(['auth:sanctum', EnsureActiveAccount::class, AuditMutation::class])->group(function () {

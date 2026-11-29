@@ -125,6 +125,22 @@ class GoogleAuthFlowTest extends TestCase
         $this->assertDatabaseCount('personal_access_tokens', 0);
     }
 
+    public function test_google_session_automatically_selects_the_correct_account_action(): void
+    {
+        $identity = $this->identity();
+        $this->withSession(['google.identity' => [...$identity, 'requested_role' => 'owner']])
+            ->getJson('/auth/google/session')->assertOk()
+            ->assertJsonPath('data.action', 'register')->assertJsonPath('data.requested_role', 'owner');
+        $user = User::factory()->create(['email' => $identity['email'], 'role' => UserRole::OWNER]);
+        $this->getJson('/auth/google/session')->assertOk()->assertJsonPath('data.action', 'link');
+        $user->google_id = $identity['google_id'];
+        $user->save();
+        $this->getJson('/auth/google/session')->assertOk()->assertJsonPath('data.action', 'login');
+        $user->role = UserRole::ADMIN;
+        $user->save();
+        $this->getJson('/auth/google/session')->assertOk()->assertJsonPath('data.action', 'unavailable');
+    }
+
     private function identity(): array
     {
         return [

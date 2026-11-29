@@ -3,6 +3,7 @@
 namespace App\Services\Chat;
 
 use App\Enums\UserRole;
+use App\Events\ConversationUpdated;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\ModerationLog;
@@ -64,6 +65,8 @@ class ChatService
                 'conversation_key' => $key,
                 'status' => 'open',
             ])->save();
+
+            ConversationUpdated::dispatch($conversation);
 
             return $conversation->refresh();
         }, 3);
@@ -133,6 +136,8 @@ class ChatService
                     'You have a new Baytak message.',
                     ['conversation_id' => $id], 'message:'.$message->id,
                 );
+
+                ConversationUpdated::dispatch($conversation);
             }
 
             return [$message->refresh(), true];
