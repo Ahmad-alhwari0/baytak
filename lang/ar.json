@@ -10,6 +10,9 @@
     "Your session has ended. Please log in again.": "انتهت جلستك. يرجى تسجيل الدخول مجدداً.",
     "Enable JavaScript to use the forms.": "فعّل JavaScript لاستخدام النماذج.",
     "Log in": "تسجيل الدخول",
+    "Login": "تسجيل الدخول",
+    "Register": "إنشاء حساب",
+    "Use a Jordanian mobile number.": "استخدم رقم هاتف محمول أردني.",
     "Welcome back": "أهلاً بعودتك",
     "Log in to pick up where you left off.": "سجّل الدخول للمتابعة.",
     "Email address": "البريد الإلكتروني",
@@ -567,6 +570,7 @@
     "regex": "قواعد نصية",
     "ai": "ذكاء اصطناعي",
     "Phone number": "رقم الهاتف",
+    "This phone number is unavailable. Please use another number.": "رقم الهاتف هذا غير متاح. يرجى استخدام رقم آخر.",
     "title_deed": "سند ملكية",
     "not_checked": "لم يتم الفحص",
     "not_started": "لم يبدأ الفحص",
@@ -716,5 +720,14 @@
     "Select a matching place or click the map.": "اختر مكاناً من النتائج أو اضغط على الخريطة.",
     "Governorate and area updated. Verify the address.": "تم تحديث المحافظة والمنطقة. راجع العنوان.",
     "Address lookup unavailable. Select the governorate and enter the area and address.": "تعذر تحديد العنوان. اختر المحافظة وأدخل المنطقة والعنوان.",
-    "No available dates for this rental period.": "لا توجد تواريخ متاحة لهذه المدة."
+    "No available dates for this rental period.": "لا توجد تواريخ متاحة لهذه المدة.",
+    "Or register with email": "أو سجّل باستخدام البريد الإلكتروني",
+    "Choose your account type": "اختر نوع حسابك",
+    "Create account and continue": "أنشئ حساباً وتابع",
+    "Verify your identity": "وثّق هويتك",
+    "Upload both sides of your Jordanian national ID to list properties on Baytak.": "ارفع صورتي الوجه الأمامي والخلفي للهوية الشخصية الأردنية لتتمكن من عرض عقاراتك على بيتك.",
+    "Your identity documents are private and reviewed by authorized administrators.": "وثائق هويتك خاصة ولا يراجعها إلا مسؤولو الإدارة المخوّلون.",
+    "JPG or PNG, up to 5 MB per image.": "JPG أو PNG، بحد أقصى 5 ميغابايت لكل صورة.",
+    "Go to owner dashboard": "انتقل إلى لوحة تحكم المالك",
+    "Your identity documents are under review. You can prepare property drafts while you wait.": "وثائق هويتك قيد المراجعة. يمكنك تجهيز مسودات العقارات أثناء الانتظار."
 }

@@ -84,6 +84,7 @@ class RegistrationTest extends TestCase
             'password' => 'Secure-test-password123',
             'password_confirmation' => 'Secure-test-password123',
             'role' => 'seeker',
+            'phone' => '0791234567',
         ], $overrides);
     }
 }

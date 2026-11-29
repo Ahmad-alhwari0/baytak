@@ -29,7 +29,7 @@
                     <form data-profile-form>
                         <div class="mb-3"><label for="profile-name" class="form-label">{{ __('Full name') }}</label><input class="form-control" id="profile-name" name="full_name" maxlength="150" required></div>
                         <div class="mb-3"><label for="profile-email" class="form-label">{{ __('Email address') }}</label><input type="email" class="form-control" id="profile-email" readonly><small class="text-muted">{{ __('Verified email cannot be changed here.') }}</small></div>
-                        <div class="mb-3" data-profile-phone><label for="profile-phone" class="form-label">{{ __('Phone number') }}</label><input type="tel" class="form-control" id="profile-phone" name="phone" pattern="\+9627[0-9]{8}" placeholder="+9627XXXXXXXX"><small class="text-muted">{{ __('Phone verification is not implemented yet.') }}</small></div>
+                        <div class="mb-3" data-profile-phone><label for="profile-phone" class="form-label">{{ __('Phone number') }}</label><input type="tel" class="form-control" id="profile-phone" name="phone" pattern="(?:\+962|0)7[0-9]{8}" placeholder="+9627XXXXXXXX"><small class="text-muted">{{ __('Phone verification is not implemented yet.') }}</small></div>
                         <div class="form-check mb-3" data-profile-preferences hidden><input class="form-check-input" type="checkbox" id="email-alerts" name="email_alerts"><label class="form-check-label" for="email-alerts">{{ __('Email matching alerts') }}</label></div>
                         <button class="btn btn-accent" type="submit">{{ __('Save changes') }}</button>
                     </form>

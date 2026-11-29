@@ -20,20 +20,35 @@
                 <section class="panel mb-4"><h2 class="h5">{{ __('Views by day') }}</h2><div data-owner-chart class="owner-chart"></div></section>
                 <section class="panel"><h2 class="h5">{{ __('Recent bookings') }}</h2><div data-owner-recent></div></section>
             @elseif($section === 'verification')
-                <form data-owner-phone class="panel mb-3">
+                <form data-owner-phone class="panel mb-3" hidden>
                     <h2 class="h5">{{ __('Owner phone number') }}</h2>
-                    <label class="form-label w-100">{{ __('Owner phone number') }}<input class="form-control" name="phone" type="tel" dir="ltr" placeholder="+9627XXXXXXXX" pattern="\+9627[0-9]{8}" required></label>
+                    <label class="form-label w-100">{{ __('Owner phone number') }}<input class="form-control" name="phone" type="tel" dir="ltr" placeholder="+9627XXXXXXXX" pattern="(?:\+962|0)7[0-9]{8}" required></label>
                     <p class="small text-muted">{{ __('Phone verification is not implemented yet.') }}</p>
                     <button class="btn btn-accent">{{ __('Save phone number') }}</button>
                 </form>
-                <section class="panel"><h2 class="h5">{{ __('Identity documents') }}</h2><p>{{ __('Identity review is manual.') }}</p><div data-owner-identity></div>
-                    <form data-owner-identity-form>
-                        <p class="small text-muted">{{ __('Renewal is subject to identity status and expiry.') }}</p>
-                        @foreach(['id_front'=>'Front of ID','id_back'=>'Back of ID'] as $name=>$label)
-                            <label class="form-label w-100">{{ __($label) }}<input type="file" class="form-control" name="{{ $name }}" accept="image/jpeg,image/png" required></label>
-                        @endforeach
+                <section class="panel">
+                    <h2 class="h5"><i class="bi bi-shield-check me-2" aria-hidden="true"></i>{{ __('Verify your identity') }}</h2>
+                    <p>{{ __('Upload both sides of your Jordanian national ID to list properties on Baytak.') }}</p>
+                    <p class="small text-muted"><i class="bi bi-lock" aria-hidden="true"></i> {{ __('Your identity documents are private and reviewed by authorized administrators.') }}</p>
+                    <div data-owner-identity></div>
+                    <p class="alert alert-info" data-owner-review-notice hidden>{{ __('Your identity documents are under review. You can prepare property drafts while you wait.') }}</p>
+                    <form data-owner-identity-form hidden>
+                        <div class="row g-3 mb-3">
+                            @foreach(['id_front'=>'Front of ID','id_back'=>'Back of ID'] as $name=>$label)
+                                <div class="col-md-6">
+                                    <div class="border rounded-3 p-3 h-100">
+                                        <i class="bi bi-person-vcard fs-1 d-block mb-2" aria-hidden="true"></i>
+                                        <label class="form-label w-100">{{ __($label) }}
+                                            <input type="file" class="form-control mt-2" name="{{ $name }}" accept="image/jpeg,image/png" required>
+                                        </label>
+                                        <small class="text-muted">{{ __('JPG or PNG, up to 5 MB per image.') }}</small>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
                         <button class="btn btn-accent">{{ __('Submit identity documents') }}</button>
                     </form>
+                    <a href="{{ route('ui.owner') }}" class="btn btn-outline-primary mt-3">{{ __('Go to owner dashboard') }}</a>
                 </section>
             @elseif($section === 'property')
                 @include('owner.property-form')

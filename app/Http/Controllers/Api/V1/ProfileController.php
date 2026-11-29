@@ -10,6 +10,7 @@ use App\Models\Conversation;
 use App\Models\User;
 use App\Support\ApiResponse;
 use App\Support\PasswordRules;
+use App\Support\PhoneNumber;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -50,18 +51,20 @@ class ProfileController extends Controller
         $user = $request->user();
         $data = $request->validate([
             'full_name' => ['required', 'string', 'max:150'],
-            'phone' => ['sometimes', 'nullable', 'string', 'regex:/^\+9627[0-9]{8}$/D'],
+            'phone' => ['sometimes', 'nullable', 'string', 'regex:/\A(?:\+962|0)7[0-9]{8}\z/'],
             'email_alerts' => ['sometimes', 'boolean'],
         ]);
         $user->full_name = $data['full_name'];
         if (($user->role === UserRole::SEEKER && array_key_exists('phone', $data))
             || ($user->role === UserRole::OWNER && isset($data['phone']))) {
-            $user->phone = $data['phone'];
+            $user->phone = $data['phone'] === null
+                ? null
+                : PhoneNumber::normalizeAndCheck($data['phone'], $user->id);
         }
         if ($user->role === UserRole::SEEKER && array_key_exists('email_alerts', $data)) {
             $user->notification_preferences = [...($user->notification_preferences ?? []), 'email' => (bool) $data['email_alerts']];
         }
-        $user->save();
+        PhoneNumber::save($user);
 
         return $this->show($request);
     }

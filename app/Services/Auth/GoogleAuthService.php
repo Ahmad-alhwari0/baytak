@@ -33,9 +33,17 @@ class GoogleAuthService
             throw new UnexpectedValueException('Invalid Google identity.');
         }
 
+        $email = Str::lower(trim($email));
+        $hostedDomain = $user->getRaw()['hd'] ?? null;
+
+        // Google is authoritative for Gmail and verified Google Workspace accounts.
+        $emailAuthoritative = str_ends_with($email, '@gmail.com')
+            || (is_string($hostedDomain) && $hostedDomain !== '');
+
         return [
             'google_id' => $googleId,
-            'email' => Str::lower(trim($email)),
+            'email' => $email,
+            'email_authoritative' => $emailAuthoritative,
             'full_name' => Str::limit(
                 $name ?: 'Baytak User',
                 150,

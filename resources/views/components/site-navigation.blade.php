@@ -22,9 +22,8 @@
         <div class="d-flex flex-wrap align-items-center gap-2">
             <x-language-switch />
             <span data-guest-nav class="d-flex flex-wrap gap-2">
-                <a class="btn btn-outline-primary" href="{{ route(request()->is('admin', 'admin/*') ? 'ui.admin.login' : 'login') }}">{{ __('Log in') }}</a>
-                <a data-register-link class="btn btn-outline-primary" href="{{ route('ui.register', ['role' => 'seeker']) }}">{{ __('Register as seeker') }}</a>
-                <a data-register-link class="btn btn-accent" href="{{ route('ui.register', ['role' => 'owner']) }}">{{ __('Register as owner') }}</a>
+                <a class="nav-login" href="{{ route(request()->is('admin', 'admin/*') ? 'ui.admin.login' : 'login') }}">{{ __('Login') }}</a>
+                <a data-register-link class="btn nav-register" href="{{ route('ui.register') }}">{{ __('Register') }}</a>
             </span>
             <div data-account-nav class="d-flex gap-2 align-items-center" hidden>
                 <a data-seeker-action class="nav-icon" href="{{ route('ui.favorites') }}" title="{{ __('My favorites') }}" aria-label="{{ __('My favorites') }}" hidden><i class="bi bi-heart" aria-hidden="true"></i></a>

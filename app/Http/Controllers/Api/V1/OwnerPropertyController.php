@@ -6,6 +6,7 @@ use App\Http\Resources\PrivatePropertyResource;
 use App\Models\Property;
 use App\Services\Property\PropertyService;
 use App\Support\ApiResponse;
+use App\Support\PhoneNumber;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 class OwnerPropertyController extends Controller
@@ -13,8 +14,12 @@ class OwnerPropertyController extends Controller
     public function __construct(private readonly PropertyService $service) {}
     public function phone(Request $request)
     {
-        $data=$request->validate(['phone'=>['required','string','regex:/^\+9627[0-9]{8}$/D']]);
-        $user=$request->user(); $user->phone=$data['phone']; $user->save();
+        $data = $request->validate([
+            'phone' => ['required', 'string', 'regex:/\A(?:\+962|0)7[0-9]{8}\z/'],
+        ]);
+        $user = $request->user();
+        $user->phone = PhoneNumber::normalizeAndCheck($data['phone'], $user->id);
+        PhoneNumber::save($user);
         return ApiResponse::success(['phone'=>$user->phone], 'Phone saved. Phone verification is not implemented yet.');
     }
     public function index(Request $request)

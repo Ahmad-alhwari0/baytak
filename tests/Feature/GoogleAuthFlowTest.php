@@ -3,12 +3,16 @@
 namespace Tests\Feature;
 
 use App\Enums\UserRole;
+use App\Enums\UserStatus;
 use App\Models\User;
 use App\Notifications\Auth\EmailVerificationNotification;
 use App\Services\Auth\GoogleAuthService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use Laravel\Socialite\Facades\Socialite;
+use Laravel\Socialite\Two\User as GoogleUser;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class GoogleAuthFlowTest extends TestCase
@@ -36,16 +40,114 @@ class GoogleAuthFlowTest extends TestCase
             ->assertSessionHas('google.identity.google_id', $identity['google_id']);
     }
 
-    public function test_google_registration_requires_otp_then_allows_login(): void
+    #[DataProvider('registrationRoles')]
+    public function test_authoritative_google_email_registers_and_logs_in_without_otp(string $role): void
+    {
+        $identity = $this->identity();
+        $identity['email'] = 'google.test@gmail.com';
+        $identity['email_authoritative'] = true;
+
+        $this->withSession(['google.identity' => $identity])
+            ->getJson('/auth/google/session')->assertOk()
+            ->assertJsonPath('data.action', 'register')
+            ->assertJsonPath('data.requires_otp', false);
+
+        $this->postJson('/auth/google/register', [
+            'role' => $role,
+            'phone' => '0791234567',
+        ])->assertOk()
+            ->assertJsonPath('data.user.role', $role)
+            ->assertJsonPath('data.user.phone', '+962791234567')
+            ->assertJsonStructure(['data' => ['access_token', 'user']])
+            ->assertSessionMissing('google.identity');
+
+        $user = User::where('email', $identity['email'])->firstOrFail();
+        $this->assertSame($identity['google_id'], $user->google_id);
+        $this->assertNotNull($user->email_verified_at);
+        $this->assertNull($user->password);
+        $this->assertDatabaseCount('auth_tokens', 0);
+        Notification::assertNothingSent();
+
+        // The same registration session cannot be used a second time.
+        $this->postJson('/auth/google/register', ['role' => $role, 'phone' => '0791234567'])
+            ->assertUnauthorized();
+
+        $this->withSession(['google.identity' => $identity])
+            ->postJson('/auth/google/login')
+            ->assertOk()->assertJsonPath('data.user.id', $user->id);
+        $this->assertDatabaseCount('users', 1);
+    }
+
+    public function test_google_registration_cannot_replace_an_existing_verified_or_suspended_account(): void
+    {
+        $identity = $this->identity();
+        $identity['email_authoritative'] = true;
+        $user = User::factory()->create(['email' => $identity['email'], 'role' => UserRole::SEEKER]);
+
+        $this->withSession(['google.identity' => $identity])
+            ->postJson('/auth/google/register', ['role' => 'owner', 'phone' => '0791234567'])
+            ->assertStatus(422);
+
+        $user->status = UserStatus::SUSPENDED;
+        $user->save();
+        $this->postJson('/auth/google/register', ['role' => 'owner', 'phone' => '0791234567'])
+            ->assertStatus(422);
+
+        $this->assertNull($user->refresh()->google_id);
+        $this->assertSame(UserRole::SEEKER, $user->role);
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
+    public function test_google_registration_cannot_use_admin_role_or_client_otp_override(): void
     {
         $identity = $this->identity();
         $this->withSession(['google.identity' => $identity])
-            ->postJson('/auth/google/register', ['role' => 'seeker'])
+            ->postJson('/auth/google/register', ['role' => 'admin', 'phone' => '0791234567'])
+            ->assertUnprocessable()->assertJsonValidationErrors('role');
+        $this->assertDatabaseCount('users', 0);
+
+        $this->postJson('/auth/google/register', [
+            'role' => 'seeker', 'phone' => '0791234567',
+            'email_authoritative' => true, 'requires_otp' => false,
+        ])->assertStatus(202);
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+        $this->assertNull(User::where('email', $identity['email'])->firstOrFail()->email_verified_at);
+    }
+
+    public function test_google_registration_invalidates_an_unfinished_email_registration(): void
+    {
+        $identity = $this->identity();
+        $identity['email'] = 'unfinished@gmail.com';
+        $identity['email_authoritative'] = true;
+        $this->postJson('/api/v1/auth/register', [
+            'full_name' => 'Pending name', 'email' => $identity['email'],
+            'role' => 'seeker', 'phone' => '0791234567', 'password' => 'Test-account-password',
+        ])->assertStatus(202);
+        $user = User::where('email', $identity['email'])->firstOrFail();
+        $otp = $user->authTokens()->firstOrFail();
+
+        $this->withSession(['google.identity' => $identity])
+            ->postJson('/auth/google/register', ['role' => 'owner', 'phone' => '0781234567'])
+            ->assertOk()->assertJsonPath('data.user.id', $user->id)
+            ->assertJsonPath('data.user.role', 'owner');
+
+        $this->assertNotNull($otp->refresh()->consumed_at);
+        $this->assertSame($identity['google_id'], $user->refresh()->google_id);
+        $this->assertDatabaseCount('users', 1);
+    }
+
+    #[DataProvider('registrationRoles')]
+    public function test_google_registration_requires_otp_then_allows_login(string $role): void
+    {
+        $identity = $this->identity();
+        $this->withSession(['google.identity' => $identity])
+            ->postJson('/auth/google/register', ['role' => $role, 'phone' => '0791234567'])
             ->assertStatus(202);
 
         $user = User::where('email', $identity['email'])->firstOrFail();
         $this->assertNull($user->email_verified_at);
         $this->assertNull($user->google_id);
+        $this->assertNull($user->phone);
 
         $notification = Notification::sent($user, EmailVerificationNotification::class)->last();
         $this->assertNotNull($notification);
@@ -55,11 +157,14 @@ class GoogleAuthFlowTest extends TestCase
         $this->postJson('/auth/google/verify', ['code' => $matches[0]])
             ->assertOk()
             ->assertJsonPath('data.user.id', $user->id)
+            ->assertJsonPath('data.user.role', $role)
+            ->assertJsonPath('data.user.phone', '+962791234567')
             ->assertJsonStructure(['data' => ['access_token', 'token_type', 'expires_at', 'user']])
             ->assertSessionMissing('google.identity');
 
         $user->refresh();
         $this->assertSame($identity['google_id'], $user->google_id);
+        $this->assertSame('+962791234567', $user->phone);
         $this->assertNotNull($user->email_verified_at);
         $this->assertNull($user->password);
 
@@ -67,6 +172,22 @@ class GoogleAuthFlowTest extends TestCase
             ->postJson('/auth/google/login')
             ->assertOk()->assertJsonPath('data.user.id', $user->id);
         $this->assertDatabaseCount('users', 1);
+    }
+
+    public static function registrationRoles(): array
+    {
+        return [['seeker'], ['owner']];
+    }
+
+    public function test_google_registration_requires_a_valid_phone(): void
+    {
+        $this->withSession(['google.identity' => $this->identity()])
+            ->postJson('/auth/google/register', ['role' => 'owner'])
+            ->assertUnprocessable()->assertJsonValidationErrors('phone');
+
+        $this->postJson('/auth/google/register', ['role' => 'owner', 'phone' => '123'])
+            ->assertUnprocessable()->assertJsonValidationErrors('phone');
+        $this->assertDatabaseCount('users', 0);
     }
 
     public function test_link_requires_current_password_and_keeps_existing_account(): void
@@ -128,9 +249,10 @@ class GoogleAuthFlowTest extends TestCase
     public function test_google_session_automatically_selects_the_correct_account_action(): void
     {
         $identity = $this->identity();
-        $this->withSession(['google.identity' => [...$identity, 'requested_role' => 'owner']])
+        $this->withSession(['google.identity' => $identity])
             ->getJson('/auth/google/session')->assertOk()
-            ->assertJsonPath('data.action', 'register')->assertJsonPath('data.requested_role', 'owner');
+            ->assertJsonPath('data.action', 'register')->assertJsonPath('data.requires_otp', true)
+            ->assertJsonMissingPath('data.requested_role');
         $user = User::factory()->create(['email' => $identity['email'], 'role' => UserRole::OWNER]);
         $this->getJson('/auth/google/session')->assertOk()->assertJsonPath('data.action', 'link');
         $user->google_id = $identity['google_id'];
@@ -139,6 +261,33 @@ class GoogleAuthFlowTest extends TestCase
         $user->role = UserRole::ADMIN;
         $user->save();
         $this->getJson('/auth/google/session')->assertOk()->assertJsonPath('data.action', 'unavailable');
+    }
+
+    #[DataProvider('googleEmailTypes')]
+    public function test_google_service_checks_who_controls_verified_email(string $email, ?string $domain, bool $authoritative): void
+    {
+        $raw = ['email_verified' => true];
+        if ($domain !== null) {
+            $raw['hd'] = $domain;
+        }
+        $googleUser = (new GoogleUser())->setRaw($raw)->map([
+            'id' => 'google-test-id', 'email' => $email, 'name' => 'Google User',
+        ]);
+        $driver = \Mockery::mock();
+        $driver->shouldReceive('user')->once()->andReturn($googleUser);
+        Socialite::shouldReceive('driver')->with('google')->once()->andReturn($driver);
+
+        $identity = (new GoogleAuthService())->identity();
+        $this->assertSame($authoritative, $identity['email_authoritative']);
+    }
+
+    public static function googleEmailTypes(): array
+    {
+        return [
+            ['user@gmail.com', null, true],
+            ['user@example.com', 'example.com', true],
+            ['user@example.com', null, false],
+        ];
     }
 
     private function identity(): array

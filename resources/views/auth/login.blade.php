@@ -1,8 +1,7 @@
 @extends('layouts.auth')
-@section('title', __('Log in'))
+@section('title', __('Login'))
 @section('content')
-    <span id="login-notice" hidden
-        data-verified="{{ __('Email verified. You can now log in.') }}"
+    <span id="login-notice" hidden data-verified="{{ __('Email verified. You can now log in.') }}"
         data-password-changed="{{ __('Password changed. Please log in again.') }}"
         data-reset="{{ __('Password reset successfully.') }}"
         data-expired="{{ __('Your session has ended. Please log in again.') }}"></span>
@@ -17,10 +16,11 @@
             <x-password-field />
         </div>
         <p class="text-end"><a href="{{ route('ui.forgot') }}">{{ __('Forgot password?') }}</a></p>
-        <button class="btn btn-accent btn-lg w-100" type="submit">{{ __('Log in') }}</button>
+        <button class="btn btn-accent btn-lg w-100" type="submit">{{ __('Login') }}</button>
     </form>
-    <a class="btn btn-outline-secondary w-100 mt-3" href="{{ route('google.redirect', ['ui' => 1]) }}"><i class="bi bi-google" aria-hidden="true"></i> {{ __('Continue with Google') }}</a>
-    <p class="text-center mt-4">{{ __('New to Baytak?') }}</p>
-    @include('auth.registration-choices')
-    <p class="text-center small"><a href="{{ route('ui.admin.login') }}">{{ __('Admin login') }}</a></p>
+    <a class="btn btn-outline-secondary w-100 mt-3" href="{{ route('google.redirect', ['ui' => 1]) }}"><i
+            class="bi bi-google" aria-hidden="true"></i> {{ __('Continue with Google') }}</a>
+    <p class="text-center mt-4">{{ __('New to Baytak?') }} <a href="{{ route('ui.register') }}">{{ __('Register') }}</a>
+    </p>
+
 @endsection

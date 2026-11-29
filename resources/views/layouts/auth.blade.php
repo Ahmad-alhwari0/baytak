@@ -31,7 +31,7 @@
             <a class="brand" href="{{ route('home') }}"><span class="brand-mark">B</span> Baytak</a>
             <x-language-switch />
         </header>
-        <div class="auth-form" data-auth-page data-connection-error="{{ __('Could not reach Baytak. Try again.') }}" data-otp-sent="{{ __('If the account is eligible, a code will be sent. Check your email.') }}" data-google-unavailable="{{ __('Google authentication could not be completed.') }}" data-session-expired="{{ __('Your session has ended. Please log in again.') }}">
+        <div class="auth-form" data-auth-page data-phone-unavailable="{{ __('This phone number is unavailable. Please use another number.') }}" data-connection-error="{{ __('Could not reach Baytak. Try again.') }}" data-otp-sent="{{ __('If the account is eligible, a code will be sent. Check your email.') }}" data-google-unavailable="{{ __('Google authentication could not be completed.') }}" data-session-expired="{{ __('Your session has ended. Please log in again.') }}">
             <noscript><p class="alert alert-warning">{{ __('Enable JavaScript to use the forms.') }}</p></noscript>
             <div id="auth-message" class="alert" role="status" aria-live="polite" hidden></div>
             @yield('content')

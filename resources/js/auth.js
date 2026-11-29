@@ -1,21 +1,42 @@
 import axios from 'axios';
+import { needsIdentityDocuments } from './identity-verification.js';
 
 const page = document.querySelector('[data-auth-page]');
 const tokenKey = 'baytak_access_token';
 
 // Only the account token is retained in this browser tab. Passwords and OTPs
 // stay in the form and are never saved to browser storage.
-function message(text, error = false) {
-    const box = document.querySelector('[data-otp-modal].show [data-otp-message]') || document.getElementById('auth-message');
+function message(text, error = false, outsideModal = false) {
+    const modalMessage = outsideModal ? null : document.querySelector('[data-otp-modal].show [data-otp-message]');
+    const box = modalMessage || document.getElementById('auth-message');
     box.textContent = text;
     box.className = error ? 'alert alert-danger' : 'alert alert-success';
     box.hidden = false;
 }
 
-function showError(error) {
+function phoneUnavailable(error) {
+    return error.response?.data?.errors?.phone?.includes('This phone number is unavailable. Please use another number.');
+}
+
+function showError(error, outsideModal = false) {
     const response = error.response?.data;
     const validation = Object.values(response?.errors || {}).flat();
-    message(validation[0] || response?.message || page.dataset.connectionError, true);
+    const text = phoneUnavailable(error)
+        ? page.dataset.phoneUnavailable
+        : validation[0] || response?.message || page.dataset.connectionError;
+    message(text, true, outsideModal);
+}
+
+function restartPhoneRegistration(form) {
+    // The number was taken while this registration was waiting for email verification.
+    delete form.dataset.step;
+    form.elements.code.value = '';
+    form.querySelector('[data-otp-fields]').disabled = true;
+    form.querySelector('[data-open-otp]').hidden = true;
+    form.querySelector('[data-start-otp]').hidden = false;
+    if (form.elements.email) form.elements.email.readOnly = false;
+    if (form.elements.full_name) form.elements.full_name.readOnly = false;
+    window.bootstrap.Modal.getOrCreateInstance(form.querySelector('[data-otp-modal]')).hide();
 }
 
 async function api(method, url, data = undefined, authenticated = false) {
@@ -27,19 +48,43 @@ async function api(method, url, data = undefined, authenticated = false) {
     return response.data;
 }
 
-function finishLogin(result) {
+async function finishLogin(result, newAccount = false) {
     sessionStorage.setItem(tokenKey, result.data.access_token);
     const role = result.data.user?.role;
-    window.location.assign(role === 'seeker' ? '/bookings' : role === 'owner' ? '/owner' : role === 'admin' ? '/admin' : '/account');
+    let destination = '/account';
+
+    if (role === 'seeker') {
+        destination = newAccount ? '/discover' : '/bookings';
+    } else if (role === 'owner') {
+        destination = '/owner';
+        if (newAccount) {
+            destination = '/owner/verification';
+        } else {
+            try {
+                const verification = await api('get', '/api/v1/owner/identity-verification', undefined, true);
+                if (needsIdentityDocuments(verification.data)) {
+                    destination = '/owner/verification';
+                }
+            } catch {
+                // If the status cannot be loaded, allow the owner to open their dashboard.
+            }
+        }
+    } else if (role === 'admin') {
+        destination = '/admin';
+    }
+
+    window.location.assign(destination);
 }
 
 function nextStep(form) {
+    document.getElementById('auth-message').hidden = true;
     form.dataset.step = 'verify';
     form.querySelector('[data-otp-fields]').disabled = false;
     form.querySelector('[data-verify-otp]').disabled = false;
     if (form.elements.email) form.elements.email.readOnly = true;
     if (form.elements.full_name) form.elements.full_name.readOnly = true;
-    if (form.elements.role) form.elements.role.disabled = true;
+    if (form.elements.phone) form.elements.phone.readOnly = true;
+    form.querySelectorAll('[name=role]').forEach(input => input.disabled = true);
     form.querySelector('[data-start-otp]').hidden = true;
     form.querySelector('[data-open-otp]').hidden = false;
     const modal = form.querySelector('[data-otp-modal]');
@@ -63,12 +108,16 @@ async function submitForm(form) {
     const flow = form.dataset.flow;
 
     if (flow === 'login') {
-        finishLogin(await api('post', form.getAttribute('action'), data));
+        await finishLogin(await api('post', form.getAttribute('action'), data));
         return;
     }
 
     if (form.dataset.step !== 'verify') {
-        await api('post', form.getAttribute('action'), data);
+        const result = await api('post', form.getAttribute('action'), data);
+        if (flow === 'google-register' && result.data?.access_token) {
+            await finishLogin(result, true);
+            return;
+        }
         nextStep(form);
         return;
     }
@@ -77,7 +126,7 @@ async function submitForm(form) {
         await api('post', '/api/v1/auth/verify-email', data);
         // Verification succeeded; use the existing login API to enter the correct workspace.
         try {
-            finishLogin(await api('post', '/api/v1/auth/login', { email: data.email, password: data.password }));
+            await finishLogin(await api('post', '/api/v1/auth/login', { email: data.email, password: data.password }), true);
         } catch {
             sessionStorage.setItem('baytak_login_notice', 'verified');
             window.location.assign('/login');
@@ -87,9 +136,9 @@ async function submitForm(form) {
         sessionStorage.setItem('baytak_login_notice', 'reset');
         window.location.assign('/login');
     } else if (flow === 'admin') {
-        finishLogin(await api('post', '/api/v1/admin/auth/verify-otp', data));
+        await finishLogin(await api('post', '/api/v1/admin/auth/verify-otp', data));
     } else if (flow === 'google-register') {
-        finishLogin(await api('post', '/auth/google/verify', { code: data.code }));
+        await finishLogin(await api('post', '/auth/google/verify', { code: data.code }), true);
     }
 }
 
@@ -102,7 +151,7 @@ async function resendCode(form) {
     } else if (form.dataset.flow === 'admin') {
         await api('post', '/api/v1/admin/auth/login', { email: data.email, password: data.password });
     } else if (form.dataset.flow === 'google-register') {
-        await api('post', '/auth/google/register', { role: data.role });
+        await api('post', '/auth/google/register', { role: data.role, phone: data.phone });
     }
     form.elements.code.value = '';
     message(page.dataset.otpSent);
@@ -112,13 +161,25 @@ async function withBusyForm(form, work) {
     if (form.dataset.busy) return;
     form.dataset.busy = 'true';
     const buttons = [...form.querySelectorAll('button')];
+    const roles = form.querySelectorAll('[name=role]');
     buttons.forEach(button => button.disabled = true);
+    roles.forEach(input => input.disabled = true);
+    if (form.elements.phone) form.elements.phone.readOnly = true;
     try {
         await work();
     } catch (error) {
-        showError(error);
+        if (phoneUnavailable(error) && form.dataset.step === 'verify' && form.elements.phone) {
+            restartPhoneRegistration(form);
+            showError(error, true);
+        } else {
+            showError(error);
+        }
     } finally {
         buttons.forEach(button => button.disabled = button.matches('[data-verify-otp]') && form.dataset.step !== 'verify');
+        if (form.dataset.step !== 'verify') {
+            roles.forEach(input => input.disabled = false);
+            if (form.elements.phone) form.elements.phone.readOnly = false;
+        }
         delete form.dataset.busy;
     }
 }
@@ -129,9 +190,9 @@ async function loadGoogle() {
         const result = await api('get', '/auth/google/session');
         document.getElementById('google-name').textContent = result.data.full_name;
         document.getElementById('google-email').textContent = result.data.email;
-        const { action, requested_role: role } = result.data;
+        const { action, requires_otp: requiresOtp } = result.data;
         if (action === 'login') {
-            finishLogin(await api('post', '/auth/google/login'));
+            await finishLogin(await api('post', '/auth/google/login'));
             return;
         }
         document.getElementById('google-options').hidden = false;
@@ -140,14 +201,10 @@ async function loadGoogle() {
         } else if (action === 'register') {
             const form = document.querySelector('[data-google-register]');
             form.hidden = false;
-            const start = selected => {
-                form.elements.role.value = selected;
-                form.querySelectorAll('[data-choose-google-role]').forEach(node => node.hidden = true);
-                form.querySelector('[data-start-otp]').hidden = false;
-                return withBusyForm(form, () => submitForm(form));
-            };
-            form.querySelectorAll('[data-google-role]').forEach(button => button.addEventListener('click', () => start(button.dataset.googleRole)));
-            if (['seeker', 'owner'].includes(role)) await start(role);
+            if (!requiresOtp) {
+                const button = form.querySelector('[data-start-otp]');
+                button.textContent = button.dataset.directLabel;
+            }
         } else {
             message(page.dataset.googleUnavailable, true);
         }

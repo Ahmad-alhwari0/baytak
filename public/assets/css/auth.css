@@ -138,6 +138,22 @@
 .password-wrap input {padding-inline-end:3rem;}
 .password-eye {position:absolute;inset-inline-end:.3rem;top:50%;transform:translateY(-50%);background:transparent;border:0;color:var(--bt-primary);padding:.5rem;font-size:1.2rem;}
 .password-eye:focus-visible {outline:2px solid var(--bt-primary);border-radius:.4rem;}
-.baytak-language {white-space:nowrap;color:var(--bt-primary);border-color:var(--bt-primary);}
+.baytak-language {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    color: var(--bt-primary);
+    font-size: 1.35rem;
+    text-decoration: none;
+    border-radius: 50%;
+}
+.baytak-language:hover { background: var(--bt-primary-soft); color: var(--bt-primary); }
+.baytak-language:focus-visible { outline: 2px solid var(--bt-primary); }
+.account-type .btn { color: var(--bt-primary); border-color: var(--bt-line); padding: .65rem .5rem; }
+.account-type .btn:hover { background: var(--bt-primary-soft); color: var(--bt-primary); }
+.account-type .btn-check:checked + .btn { background: var(--bt-primary); border-color: var(--bt-primary); color: #fff; }
+.account-type .btn-check:focus-visible + .btn { outline: 2px solid var(--bt-primary); outline-offset: 2px; }
 .auth-form .modal {text-align:start;}
 .auth-form .modal-content {color:var(--bt-primary);background:var(--bt-surface);border-radius:1.25rem;}

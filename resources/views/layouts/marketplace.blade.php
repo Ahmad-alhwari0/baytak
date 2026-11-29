@@ -20,6 +20,7 @@
     <main class="app-main" data-marketplace data-page="@yield('page')"
         data-labels="{{ json_encode([
             'loading' => __('Loading properties...'), 'empty' => __('No properties found'),
+            'phoneUnavailable' => __('This phone number is unavailable. Please use another number.'),
             'error' => __('Could not reach Baytak. Try again.'), 'noImage' => __('No property photo'),
             'noReviews' => __('No reviews'), 'noPrice' => __('No available price'),
             'results' => __('Properties found'), 'bedrooms' => __('Bedrooms'), 'bathrooms' => __('Bathrooms'),

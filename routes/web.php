@@ -72,7 +72,7 @@ Route::prefix('auth/google')
         Route::post('/register', [
             GoogleAuthController::class,
             'register'
-        ]);
+        ])->block(10, 10);
 
         Route::post('/verify', [
             GoogleAuthController::class,

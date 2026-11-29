@@ -37,7 +37,9 @@ class FrontendOwnerTest extends TestCase
             ->assertSee('name="document_type" value="title_deed"', false)
             ->assertSee('data-owner-block')->assertSee('data-calendar-dialog')->assertSee('data-owner-image');
         $this->get('/owner/verification')->assertOk()->assertSee('name="id_front"', false)
-            ->assertSee('name="id_back"', false)->assertSee('name="phone"', false);
+            ->assertSee('name="id_back"', false)->assertSee('name="phone"', false)
+            ->assertSee('Your identity documents are private and reviewed by authorized administrators.')
+            ->assertSee('Go to owner dashboard');
         $this->get('/owner/profile')->assertOk()->assertSee('data-profile-form')
             ->assertSee('data-remove-avatar')->assertSee('data-sidebar-role="owner"', false)
             ->assertSee('data-sidebar-collapse');

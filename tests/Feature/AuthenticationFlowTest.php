@@ -31,10 +31,12 @@ class AuthenticationFlowTest extends TestCase
             'full_name' => 'Pending Name', 'email' => 'flow@example.test',
             'password' => 'Original-test-password', 'password_confirmation' => 'Original-test-password',
             'role' => 'seeker',
+            'phone' => '0791234567',
         ];
         $this->postJson('/api/v1/auth/register', $payload)->assertStatus(202);
         $user = User::where('email', $payload['email'])->firstOrFail();
         $this->assertNull($user->password);
+        $this->assertNull($user->phone);
         $this->postJson('/api/v1/auth/login', [
             'email' => $user->email, 'password' => $payload['password'],
         ])->assertUnauthorized();
@@ -42,16 +44,19 @@ class AuthenticationFlowTest extends TestCase
         $code = $this->otp($user, EmailVerificationNotification::class);
         $final = array_replace($payload, [
             'full_name' => 'Verified Name', 'role' => 'owner',
+            'phone' => '0781234567',
             'password' => 'Verified-test-password', 'password_confirmation' => 'Verified-test-password',
         ]);
         $this->postJson('/api/v1/auth/verify-email', $final + ['code' => $this->wrong($code)])->assertStatus(422);
         $this->assertNull($user->refresh()->email_verified_at);
+        $this->assertNull($user->phone);
         $this->assertDatabaseHas('auth_tokens', ['user_id' => $user->id, 'attempts' => 1]);
         $this->postJson('/api/v1/auth/verify-email', $final + ['code' => $code])->assertOk();
         $this->postJson('/api/v1/auth/verify-email', $final + ['code' => $code])->assertStatus(422);
         $user->refresh();
         $this->assertNotNull($user->email_verified_at);
         $this->assertSame(UserRole::OWNER, $user->role);
+        $this->assertSame('+962781234567', $user->phone);
         $this->assertTrue(Hash::check($final['password'], $user->password));
 
         $response = $this->postJson('/api/v1/auth/login', [
@@ -68,11 +73,33 @@ class AuthenticationFlowTest extends TestCase
         $this->getJson('/api/v1/user')->assertUnauthorized();
     }
 
+    public function test_seeker_phone_is_required_and_saved_after_email_verification(): void
+    {
+        $payload = [
+            'full_name' => 'Seeker Test',
+            'email' => 'seeker@example.test',
+            'password' => 'Secure-test-password',
+            'role' => 'seeker',
+            'phone' => '+962791234567',
+        ];
+        $this->postJson('/api/v1/auth/register', $payload)->assertStatus(202);
+        $user = User::where('email', $payload['email'])->firstOrFail();
+        $this->assertNull($user->phone);
+        $code = $this->otp($user, EmailVerificationNotification::class);
+
+        $this->postJson('/api/v1/auth/verify-email', array_replace($payload, [
+            'phone' => '', 'code' => $code,
+        ]))->assertUnprocessable()->assertJsonValidationErrors('phone');
+        $this->postJson('/api/v1/auth/verify-email', $payload + ['code' => $code])->assertOk();
+        $this->assertSame('+962791234567', $user->refresh()->phone);
+    }
+
     public function test_resend_otp_replaces_code_after_cooldown(): void
     {
         $email = 'resend@example.test';
         $this->postJson('/api/v1/auth/register', [
             'full_name' => 'Resend User', 'email' => $email, 'role' => 'seeker',
+            'phone' => '0791234567',
             'password' => 'Resend-test-password', 'password_confirmation' => 'Resend-test-password',
         ])->assertStatus(202);
         $user = User::where('email', $email)->firstOrFail();

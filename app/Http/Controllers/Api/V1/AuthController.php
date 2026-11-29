@@ -12,6 +12,7 @@ use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Requests\Auth\ResetPasswordRequest;
 use App\Services\Auth\AuthService;
 use App\Support\ApiResponse;
+use App\Support\PhoneNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -25,6 +26,7 @@ class AuthController extends Controller
     public function register(RegisterRequest $request): JsonResponse
     {
         $data = $request->validated();
+        PhoneNumber::normalizeAndCheck($data['phone']);
         $this->authService->beginRegistration($data['full_name'], $data['email'], UserRole::from($data['role']));
 
         return ApiResponse::success(message: 'If registration can proceed, a verification code will be sent.', status: 202);
@@ -41,7 +43,7 @@ class AuthController extends Controller
     {
         $data = $request->validated();
         $verified = $this->authService->completeRegistration(
-            $data['full_name'], $data['email'], UserRole::from($data['role']), $data['password'], $data['code']
+            $data['full_name'], $data['email'], UserRole::from($data['role']), $data['password'], $data['code'], $data['phone']
         );
 
         return $verified

@@ -8,6 +8,7 @@ use App\Services\Auth\AuthService;
 use App\Services\Auth\GoogleAuthService;
 use App\Support\ApiResponse;
 use App\Support\PasswordRules;
+use App\Support\PhoneNumber;
 use Exception;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
@@ -29,8 +30,6 @@ class GoogleAuthController extends Controller
     {
         $request->session()->forget('google.identity');
         $request->session()->put('google.web', $request->boolean('ui'));
-        $role = $request->query('role');
-        $request->session()->put('google.requested_role', in_array($role, ['seeker', 'owner'], true) ? $role : null);
 
         return Socialite::driver('google')->redirect();
     }
@@ -60,7 +59,6 @@ class GoogleAuthController extends Controller
 
         $request->session()->put('google.identity', [
             ...$identity,
-            'requested_role' => $request->session()->pull('google.requested_role'),
             'expires_at' => now()->addMinutes(10)->timestamp,
         ]);
 
@@ -81,7 +79,7 @@ class GoogleAuthController extends Controller
             data: [
                 'google_identity_verified' => true,
                 'action' => $this->authService->googleAccountAction($identity['google_id'], $identity['email']),
-                'requested_role' => $identity['requested_role'] ?? null,
+                'requires_otp' => !($identity['email_authoritative'] ?? false),
                 'full_name' => $identity['full_name'],
                 'email' => $identity['email'],
             ]
@@ -96,6 +94,7 @@ class GoogleAuthController extends Controller
         $identity = $this->pendingIdentity($request);
 
         $data = $request->validate([
+            'phone' => ['bail', 'required', 'string', 'regex:/\A(?:\+962|0)7[0-9]{8}\z/'],
             'role' => [
                 'required',
                 'string',
@@ -111,16 +110,31 @@ class GoogleAuthController extends Controller
             return ApiResponse::error('Google authentication could not be completed.', 422);
         }
 
+        $data['phone'] = PhoneNumber::normalizeAndCheck($data['phone']);
+
+        if (($identity['email_authoritative'] ?? false) === true) {
+            $result = $this->authService->completeGoogleRegistration(
+                $identity['google_id'],
+                $identity['full_name'],
+                $identity['email'],
+                $role,
+                null,
+                $data['phone'],
+                requiresOtp: false
+            );
+
+            return $this->tokenResponse($result, $request);
+        }
+
+        // An external email associated with Google still needs Baytak's email OTP.
         $this->authService->beginRegistration(
             $identity['full_name'],
             $identity['email'],
             $role
         );
 
-        $request->session()->put(
-            'google.identity.role',
-            $role->value
-        );
+        $request->session()->put('google.identity.role', $role->value);
+        $request->session()->put('google.identity.phone', $data['phone']);
 
         return ApiResponse::success(
             message: 'If registration can proceed, a verification code will be sent.',
@@ -145,9 +159,9 @@ class GoogleAuthController extends Controller
         if (!in_array($role, [
             UserRole::SEEKER,
             UserRole::OWNER,
-        ], true)) {
+        ], true) || !isset($identity['phone'])) {
             return ApiResponse::error(
-                message: 'Select a registration role first.',
+                message: 'Select a registration role and enter a phone number first.',
                 status: 422
             );
         }
@@ -157,7 +171,8 @@ class GoogleAuthController extends Controller
             $identity['full_name'],
             $identity['email'],
             $role,
-            $data['code']
+            $data['code'],
+            $identity['phone']
         );
 
         return $this->tokenResponse($result, $request);

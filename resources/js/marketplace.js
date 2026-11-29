@@ -45,6 +45,9 @@ if (marketplace) {
 
     function errorMessage(error) {
         const response = error.response?.data;
+        if (response?.errors?.phone?.includes('This phone number is unavailable. Please use another number.')) {
+            return labels.phoneUnavailable;
+        }
         return Object.values(response?.errors || {}).flat()[0] || response?.message || labels.error;
     }
 

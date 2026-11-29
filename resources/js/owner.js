@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { needsIdentityDocuments } from './identity-verification.js';
 import { bindMapPicker, coordinates } from './maps';
 import { bindPropertyLocation, bindOwnerLocationFields } from './property-location';
 import { bindDateRange } from './date-range';
@@ -157,8 +158,20 @@ export async function setupOwner(root, context, user) {
         const phone = find('[data-owner-phone]');
         const identity = find('[data-owner-identity-form]');
         phone.elements.phone.value = user.phone || '';
-        bind(phone, form => request('patch', '/profile/phone', values(form)));
-        const refresh = async () => verificationFacts(find('[data-owner-identity]'), await request('get', '/identity-verification'));
+        phone.hidden = Boolean(user.phone);
+        bind(phone, async form => {
+            await request('patch', '/profile/phone', values(form));
+            phone.hidden = true;
+        });
+
+        async function refresh() {
+            const record = await request('get', '/identity-verification');
+            verificationFacts(find('[data-owner-identity]'), record);
+            const reviewInProgress = ['pending', 'under_review'].includes(record?.status);
+            find('[data-owner-review-notice]').hidden = !reviewInProgress;
+            identity.hidden = !needsIdentityDocuments(record);
+        }
+
         bind(identity, async form => {
             await request('post', '/identity-verification', new FormData(form));
             form.reset(); await refresh();

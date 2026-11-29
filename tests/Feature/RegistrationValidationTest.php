@@ -33,6 +33,7 @@ class RegistrationValidationTest extends TestCase
         )
             ->assertOk()
             ->assertJsonPath('role', $role)
+            ->assertJsonPath('phone', '0791234567')
             ->assertJsonMissingPath('password');
     }
 
@@ -56,8 +57,16 @@ class RegistrationValidationTest extends TestCase
                 'full_name',
                 'email',
                 'password',
+                'phone',
                 'role',
             ]);
+    }
+
+    public function test_international_jordanian_phone_is_accepted(): void
+    {
+        $this->postJson('/api/v1/__tests/register-validation', $this->validPayload([
+            'phone' => '+962791234567',
+        ]))->assertOk()->assertJsonPath('phone', '+962791234567');
     }
 
     public function test_email_is_normalized_before_validation(): void
@@ -102,6 +111,21 @@ class RegistrationValidationTest extends TestCase
             'invalid role type' => [
                 ['role' => ['owner']],
                 'role',
+            ],
+
+            'invalid phone' => [
+                ['phone' => '12345'],
+                'phone',
+            ],
+
+            'invalid phone type' => [
+                ['phone' => ['0791234567']],
+                'phone',
+            ],
+
+            'foreign phone' => [
+                ['phone' => '+15551234567'],
+                'phone',
             ],
 
             'invalid email' => [
@@ -195,7 +219,6 @@ class RegistrationValidationTest extends TestCase
                 'google_id' => 'fake-google-id',
                 'email_verified_at' => '2026-01-01 00:00:00',
                 'deleted_at' => null,
-                'phone' => '+962790000001',
             ])
         )
             ->assertOk()
@@ -203,6 +226,7 @@ class RegistrationValidationTest extends TestCase
                 'full_name' => 'Test User',
                 'email' => 'test@example.com',
                 'role' => 'seeker',
+                'phone' => '0791234567',
             ]);
     }
 
@@ -214,6 +238,7 @@ class RegistrationValidationTest extends TestCase
             'password' => 'Secure-test-password123',
             'password_confirmation' => 'Secure-test-password123',
             'role' => 'seeker',
+            'phone' => '0791234567',
         ], $overrides);
     }
 }

@@ -8,6 +8,7 @@ use App\Enums\UserStatus;
 use App\Models\User;
 use App\Notifications\Auth\AuthOtpNotification;
 use App\Notifications\Auth\EmailVerificationNotification;
+use App\Support\PhoneNumber;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -64,11 +65,12 @@ class AuthService
         string $email,
         UserRole $role,
         #[SensitiveParameter] string $password,
-        #[SensitiveParameter] string $code
+        #[SensitiveParameter] string $code,
+        string $phone
     ): bool {
         $this->assertPublicRole($role);
 
-        return DB::transaction(function () use ($fullName, $email, $role, $password, $code): bool {
+        return DB::transaction(function () use ($fullName, $email, $role, $password, $code, $phone): bool {
             $user = $this->findUserForUpdate($email);
 
             if (
@@ -82,9 +84,10 @@ class AuthService
             // Only the person proving email ownership chooses the final credentials.
             $user->full_name = $fullName;
             $user->role = $role;
+            $user->phone = PhoneNumber::normalizeAndCheck($phone, $user->id);
             $user->password = Hash::make($password);
             $user->email_verified_at = now();
-            $user->save();
+            PhoneNumber::save($user);
             $user->tokens()->delete();
 
             return true;
@@ -213,7 +216,9 @@ class AuthService
         string $fullName,
         string $email,
         UserRole $role,
-        #[SensitiveParameter] string $code
+        #[SensitiveParameter] ?string $code,
+        string $phone,
+        bool $requiresOtp = true
     ): ?array {
         $this->assertPublicRole($role);
 
@@ -223,11 +228,14 @@ class AuthService
                 $fullName,
                 $email,
                 $role,
-                $code
+                $code,
+                $phone,
+                $requiresOtp
             ): ?array {
                 $user = $this->findUserForUpdate($email);
 
-                if (!$this->isPending($user)) {
+                // Never replace an existing verified, suspended or deleted account.
+                if ($user !== null && !$this->isPending($user)) {
                     return null;
                 }
 
@@ -235,22 +243,35 @@ class AuthService
                     return null;
                 }
 
-                if (!$this->authTokenService->verifyAndConsume(
-                    $user,
-                    AuthTokenPurpose::EMAIL_VERIFICATION,
-                    $code
-                )) {
-                    return null;
+                if ($requiresOtp) {
+                    if (!$this->isPending($user) || $code === null) {
+                        return null;
+                    }
+                    if (!$this->authTokenService->verifyAndConsume(
+                        $user, AuthTokenPurpose::EMAIL_VERIFICATION, $code
+                    )) {
+                        return null;
+                    }
+                }
+
+                if ($user === null) {
+                    $user = new User();
+                    $user->email = Str::lower(trim($email));
+                    $user->status = UserStatus::ACTIVE;
                 }
 
                 $user->google_id = $googleId;
                 $user->full_name = $fullName;
                 $user->role = $role;
+                $user->phone = PhoneNumber::normalizeAndCheck($phone, $user->id);
                 $user->password = null;
                 $user->email_verified_at = now();
 
-                $user->save();
+                PhoneNumber::save($user);
                 $user->tokens()->delete();
+                // A code issued for an unfinished email registration is no longer valid.
+                $user->authTokens()->where('purpose', AuthTokenPurpose::EMAIL_VERIFICATION->value)
+                    ->whereNull('consumed_at')->update(['consumed_at' => now()]);
 
                 return $this->issueAccessToken($user);
             }, attempts: 3);
